@@ -2,13 +2,13 @@
 using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Media;
-using Aegis.App.Crypto;
 using Aegis.App.Ipc;
 using Aegis.App.SecureStringUtil;
+using Aegis.App.Session;
 
 namespace Aegis.App.Pages;
 
-public partial class ChangePassword : Window
+public partial class ChangePassword
 {
     private const double MinimumPasswordEntropyBits = 80.0;
 

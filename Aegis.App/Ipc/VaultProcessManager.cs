@@ -1,46 +1,48 @@
 ﻿using System.Diagnostics;
 
-namespace Aegis.App.Ipc
+namespace Aegis.App.Ipc;
+
+internal sealed class VaultProcessManager
 {
-    internal sealed class VaultProcessManager
+    private Process? _vaultProcess;
+
+    public bool IsRunning =>
+        _vaultProcess is { HasExited: false };
+
+    public void Start()
     {
-        private Process? _vaultProcess;
+        if (_vaultProcess is { HasExited: false })
+            return;
 
-        public void Start()
+        var startInfo = new ProcessStartInfo
         {
-            if (_vaultProcess != null && !_vaultProcess.HasExited)
-                return;
+            FileName = "Aegis.Core.exe", // your separate process
+            Arguments = "",
+            UseShellExecute = false,
+            CreateNoWindow = false,
+            WindowStyle = ProcessWindowStyle.Normal,
+            RedirectStandardInput = false,
+            RedirectStandardOutput = false,
+            RedirectStandardError = false
+        };
 
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = "Aegis.Core.exe", // your separate process
-                Arguments = "",
-                UseShellExecute = false,
-                CreateNoWindow = false,
-                WindowStyle = ProcessWindowStyle.Normal,
-                RedirectStandardInput = false,
-                RedirectStandardOutput = false,
-                RedirectStandardError = false
-            };
+        _vaultProcess = Process.Start(startInfo);
+    }
 
-            _vaultProcess = Process.Start(startInfo);
-        }
-
-        public void Stop()
+    public void Stop()
+    {
+        try
         {
-            try
+            if (_vaultProcess is { HasExited: false })
             {
-                if (_vaultProcess != null && !_vaultProcess.HasExited)
-                {
-                    _vaultProcess.Kill(entireProcessTree: true);
-                    _vaultProcess.Dispose();
-                    _vaultProcess = null;
-                }
+                _vaultProcess.Kill(true);
+                _vaultProcess.Dispose();
+                _vaultProcess = null;
             }
-            catch { /* log if needed */ }
         }
-
-        public bool IsRunning =>
-            _vaultProcess != null && !_vaultProcess.HasExited;
+        catch
+        {
+            /* log if needed */
+        }
     }
 }

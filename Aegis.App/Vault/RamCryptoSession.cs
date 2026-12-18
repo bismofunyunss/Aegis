@@ -1,72 +1,82 @@
 ﻿using System.Security.Cryptography;
 
-namespace Aegis.App.Vault
+namespace Aegis.App.Vault;
+
+public sealed class RamCryptoSession : IDisposable
 {
-    public sealed class RamCryptoSession : IDisposable
+    private readonly Lock _sync = new();
+    private bool _disposed;
+
+    private SecureBuffer? _key;
+
+    public RamCryptoSession(byte[] key)
     {
-        private SecureBuffer? _key;
-        private bool _disposed;
+        ArgumentNullException.ThrowIfNull(key);
 
-        public RamCryptoSession(byte[] key)
+        if (key.Length != 32)
+            throw new ArgumentException(
+                "RamCryptoSession requires a 256-bit key.",
+                nameof(key));
+
+        // SecureBuffer takes ownership and clears the source.
+        _key = new SecureBuffer(key);
+    }
+
+    public void Dispose()
+    {
+        lock (_sync)
         {
-            ArgumentNullException.ThrowIfNull(key);
+            if (_disposed)
+                return;
 
-            if (key.Length != 32)
-            {
-                throw new ArgumentException(
-                    "RamCryptoSession requires a 256-bit key.",
-                    nameof(key));
-            }
+            _disposed = true;
 
-            // SecureBuffer takes ownership of the key
-            // and zeroes the source array.
-            _key = new SecureBuffer(key);
+            _key?.Dispose();
+            _key = null;
         }
 
-        private ReadOnlySpan<byte> Key
-        {
-            get
-            {
-                ThrowIfDisposed();
+        GC.SuppressFinalize(this);
+    }
 
-                return _key!.AsReadOnlySpan();
-            }
-        }
-
-        public byte[] Encrypt(
-            ReadOnlySpan<byte> plaintext)
+    public byte[] Encrypt(ReadOnlySpan<byte> plaintext)
+    {
+        lock (_sync)
         {
             ThrowIfDisposed();
 
-            const int NonceSize = 12;
-            const int TagSize = 16;
+            const int nonceSize = 12;
+            const int tagSize = 16;
 
-            byte[] nonce =
-                RandomNumberGenerator.GetBytes(
-                    NonceSize);
+            Span<byte> key = stackalloc byte[32];
 
-            byte[] result =
-                new byte[
-                    NonceSize +
+            var nonce =
+                RandomNumberGenerator.GetBytes(nonceSize);
+
+            var result =
+                new byte[checked(
+                    nonceSize +
                     plaintext.Length +
-                    TagSize];
+                    tagSize)];
 
             try
             {
-                Span<byte> ciphertext =
+                _key!.CopyTo(key);
+
+                nonce.CopyTo(result, 0);
+
+                var ciphertext =
                     result.AsSpan(
-                        NonceSize,
+                        nonceSize,
                         plaintext.Length);
 
-                Span<byte> tag =
+                var tag =
                     result.AsSpan(
-                        NonceSize + plaintext.Length,
-                        TagSize);
+                        nonceSize + plaintext.Length,
+                        tagSize);
 
-                using var aes =
-                    new AesGcm(
-                        Key,
-                        TagSize);
+                using var aes = new AesGcm(
+                    key,
+                    tagSize);
 
                 aes.Encrypt(
                     nonce,
@@ -74,58 +84,56 @@ namespace Aegis.App.Vault
                     ciphertext,
                     tag);
 
-                // Result format:
-                //
-                // [12-byte nonce]
-                // [ciphertext]
-                // [16-byte tag]
-                //
                 return result;
             }
             catch
             {
-                CryptographicOperations.ZeroMemory(
-                    result);
-
+                CryptographicOperations.ZeroMemory(result);
                 throw;
             }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(key);
+                CryptographicOperations.ZeroMemory(nonce);
+            }
         }
+    }
 
-        public byte[] Decrypt(
-            ReadOnlySpan<byte> encrypted)
+    public byte[] Decrypt(ReadOnlySpan<byte> encrypted)
+    {
+        lock (_sync)
         {
             ThrowIfDisposed();
 
-            const int NonceSize = 12;
-            const int TagSize = 16;
-            const int MinimumSize =
-                NonceSize + TagSize;
+            const int nonceSize = 12;
+            const int tagSize = 16;
+            const int minimumSize = nonceSize + tagSize;
 
-            if (encrypted.Length < MinimumSize)
-            {
+            if (encrypted.Length < minimumSize)
                 throw new CryptographicException(
                     "Invalid encrypted data.");
-            }
 
-            ReadOnlySpan<byte> nonce =
-                encrypted[..NonceSize];
+            var nonce =
+                encrypted[..nonceSize];
 
-            ReadOnlySpan<byte> ciphertext =
-                encrypted[
-                    NonceSize..^TagSize];
+            var ciphertext =
+                encrypted[nonceSize..^tagSize];
 
-            ReadOnlySpan<byte> tag =
-                encrypted[^TagSize..];
+            var tag =
+                encrypted[^tagSize..];
 
-            byte[] plaintext =
+            var plaintext =
                 new byte[ciphertext.Length];
+
+            Span<byte> key = stackalloc byte[32];
 
             try
             {
-                using var aes =
-                    new AesGcm(
-                        Key,
-                        TagSize);
+                _key!.CopyTo(key);
+
+                using var aes = new AesGcm(
+                    key,
+                    tagSize);
 
                 aes.Decrypt(
                     nonce,
@@ -137,31 +145,20 @@ namespace Aegis.App.Vault
             }
             catch
             {
-                CryptographicOperations.ZeroMemory(
-                    plaintext);
-
+                CryptographicOperations.ZeroMemory(plaintext);
                 throw;
             }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(key);
+            }
         }
+    }
 
-        private void ThrowIfDisposed()
-        {
-            ObjectDisposedException.ThrowIf(
-                _disposed,
-                this);
-        }
-
-        public void Dispose()
-        {
-            if (_disposed)
-                return;
-
-            _disposed = true;
-
-            _key?.Dispose();
-            _key = null;
-
-            GC.SuppressFinalize(this);
-        }
+    private void ThrowIfDisposed()
+    {
+        ObjectDisposedException.ThrowIf(
+            _disposed,
+            this);
     }
 }

@@ -1,7 +1,6 @@
 ﻿using System.Security;
-using Aegis.App.Crypto;
 
-namespace Aegis.App.Crypto;
+namespace Aegis.App.Session;
 
 public static class ClientSessionManager
 {
@@ -92,9 +91,7 @@ public static class ClientSessionManager
             !ReferenceEquals(
                 oldSession,
                 session))
-        {
             oldSession.Dispose();
-        }
     }
 
     public static void Clear()
@@ -113,7 +110,7 @@ public static class ClientSessionManager
     private static void ClearIfCurrent(
         ClientSession session)
     {
-        bool shouldDispose = false;
+        var shouldDispose = false;
 
         lock (SyncRoot)
         {
@@ -126,9 +123,6 @@ public static class ClientSessionManager
             }
         }
 
-        if (shouldDispose)
-        {
-            session.Dispose();
-        }
+        if (shouldDispose) session.Dispose();
     }
 }

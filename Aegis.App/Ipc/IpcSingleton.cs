@@ -1,13 +1,10 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
+﻿using Aegis.App.Core;
 
-namespace Aegis.App.Ipc
+namespace Aegis.App.Ipc;
+
+public static class AppServices
 {
-    public static class AppServices
-    {
-        public static IpcClient IpcClient { get; } =
-            new IpcClient();
-        public static Core.VaultClientService Core { get; } = new(IpcClient);
-    }
+    public static IpcClient IpcClient { get; } = new();
+
+    public static VaultClientService Core { get; } = new(IpcClient);
 }

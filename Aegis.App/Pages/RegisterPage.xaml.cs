@@ -1,15 +1,15 @@
-﻿using Aegis.App.IO;
-using Aegis.App.Ipc;
-using Aegis.App.SecureStringUtil;
-using Aegis.App.Verification;
-using System.Security;
+﻿using System.Security;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Aegis.App.Core;
+using Aegis.App.IO;
 using Aegis.App.PcrUtils;
+using Aegis.App.SecureStringUtil;
 using Aegis.App.Settings;
+using Aegis.App.Verification;
 
 namespace Aegis.App.Pages;
 
@@ -17,12 +17,6 @@ public partial class RegisterPage :
     Page,
     IWindowResizablePage
 {
-    public double DesiredWidth =>
-        550;
-
-    public double DesiredHeight =>
-        500;
-
     private const double MinEntropyBits =
         80;
 
@@ -34,6 +28,12 @@ public partial class RegisterPage :
     {
         InitializeComponent();
     }
+
+    public double DesiredWidth =>
+        550;
+
+    public double DesiredHeight =>
+        500;
 
 
     // =========================================================
@@ -47,8 +47,7 @@ public partial class RegisterPage :
         var pwdSecure =
             PasswordBox.SecurePassword;
 
-        if (pwdSecure == null ||
-            pwdSecure.Length == 0)
+        if (pwdSecure.Length == 0)
         {
             PasswordStrengthBar.Value =
                 0;
@@ -62,7 +61,7 @@ public partial class RegisterPage :
             return;
         }
 
-        double entropy =
+        var entropy =
             PasswordUtilities.ComputeEntropyOnly(
                 pwdSecure);
 
@@ -73,20 +72,14 @@ public partial class RegisterPage :
             $"Entropy: {Math.Round(entropy, 1)} bits";
 
         if (entropy < MinEntropyBits)
-        {
             PasswordStrengthBar.Foreground =
                 Brushes.OrangeRed;
-        }
         else if (entropy < OptimalEntropyBits)
-        {
             PasswordStrengthBar.Foreground =
                 Brushes.Gold;
-        }
         else
-        {
             PasswordStrengthBar.Foreground =
                 Brushes.LimeGreen;
-        }
     }
 
 
@@ -176,14 +169,12 @@ public partial class RegisterPage :
 
     private async Task RegisterAsync()
     {
-        string username =
+        var username =
             UsernameBox.Text.Trim();
 
         if (string.IsNullOrWhiteSpace(
                 username))
-        {
             return;
-        }
 
         var password =
             PasswordBox.SecurePassword;
@@ -232,7 +223,7 @@ public partial class RegisterPage :
                 CurrentAegisSettings.Snapshot();
 
             var enrollment =
-                await Core.VaultClientService.RegisterAsync(
+                await VaultClientService.RegisterAsync(
                     passwordBytes,
                     PcrSelection.Pcrs,
                     username,
@@ -247,12 +238,12 @@ public partial class RegisterPage :
                     username,
                     enrollment);
 
-            bool? totpResult =
+            var totpResult =
                 totpWindow.ShowDialog();
 
             if (totpResult != true)
             {
-                bool cleanupSucceeded =
+                var cleanupSucceeded =
                     true;
 
                 try
@@ -274,21 +265,17 @@ public partial class RegisterPage :
                 }
 
                 if (!cleanupSucceeded)
-                {
                     MessageBox.Show(
                         "Registration was cancelled, but some temporary registration data could not be securely removed.",
                         "Security Warning",
                         MessageBoxButton.OK,
                         MessageBoxImage.Warning);
-                }
                 else
-                {
                     MessageBox.Show(
                         "TOTP enrollment was not completed.",
                         "Registration Incomplete",
                         MessageBoxButton.OK,
                         MessageBoxImage.Warning);
-                }
 
                 return;
             }
@@ -314,10 +301,8 @@ public partial class RegisterPage :
             // =================================================
 
             if (passwordBytes != null)
-            {
                 CryptographicOperations.ZeroMemory(
                     passwordBytes);
-            }
 
             password.Dispose();
             confirmPassword.Dispose();
@@ -327,4 +312,3 @@ public partial class RegisterPage :
         }
     }
 }
-

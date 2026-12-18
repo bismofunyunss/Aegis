@@ -1,15 +1,15 @@
-﻿using Aegis.Contracts;
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.Security;
 using System.Security.Cryptography;
 using System.Text;
+using Aegis.Contracts;
 
 namespace Aegis.App.Ipc;
 
 public static class VaultTransportClient
 {
     private static readonly byte[] AeadDomain =
-        Encoding.ASCII.GetBytes("Aegis-IPC-v1");
+        "Aegis-IPC-v1"u8.ToArray();
 
 
     public static SecureEnvelope EncryptOutgoing(
@@ -28,29 +28,27 @@ public static class VaultTransportClient
 
         if (plaintext.Length >
             IpcProtocol.MaxMessageSize)
-        {
             throw new SecurityException(
                 "IPC message is too large.");
-        }
 
-        byte[] directionalKey =
+        var directionalKey =
             DeriveDirectionalKey(
                 sessionKey,
                 IpcProtocol.C2SKeyInfo);
 
         try
         {
-            byte[] nonce =
+            var nonce =
                 RandomNumberGenerator.GetBytes(
                     IpcProtocol.NonceSize);
 
-            byte[] ciphertext =
+            var ciphertext =
                 new byte[plaintext.Length];
 
-            byte[] tag =
+            var tag =
                 new byte[IpcProtocol.TagSize];
 
-            byte[] aad =
+            var aad =
                 BuildAad(
                     IpcProtocol.Version,
                     IpcProtocol.DirectionClientToServer,
@@ -134,18 +132,18 @@ public static class VaultTransportClient
             expectedCounter,
             expectedCommand);
 
-        byte[] directionalKey =
+        var directionalKey =
             DeriveDirectionalKey(
                 sessionKey,
                 IpcProtocol.S2CKeyInfo);
 
         try
         {
-            byte[] plaintext =
+            var plaintext =
                 new byte[
                     envelope.Ciphertext.Length];
 
-            byte[] aad =
+            var aad =
                 BuildAad(
                     envelope.ProtocolVersion,
                     envelope.Direction,
@@ -201,25 +199,25 @@ public static class VaultTransportClient
         ArgumentException.ThrowIfNullOrWhiteSpace(
             info);
 
-        byte[] infoBytes =
+        var infoBytes =
             Encoding.UTF8.GetBytes(info);
 
-        byte[] expandInput =
+        var expandInput =
             new byte[
                 AeadDomain.Length +
                 infoBytes.Length +
                 1];
 
-        byte[] hmacKey =
+        var hmacKey =
             sessionKey.ToArray();
 
-        byte[] output =
+        var output =
             new byte[
                 IpcProtocol.SessionKeySize];
 
         try
         {
-            int offset = 0;
+            var offset = 0;
 
             /*
              * Domain separation:
@@ -252,7 +250,7 @@ public static class VaultTransportClient
             using var hmac =
                 new HMACSHA3_256(hmacKey);
 
-            byte[] result =
+            var result =
                 hmac.ComputeHash(
                     expandInput);
 
@@ -308,20 +306,18 @@ public static class VaultTransportClient
 
         if (direction.Length >
             byte.MaxValue)
-        {
             throw new SecurityException(
                 "Invalid IPC direction.");
-        }
 
-        byte[] directionBytes =
+        var directionBytes =
             Encoding.ASCII.GetBytes(
                 direction);
 
-        byte[] sessionIdBytes =
+        var sessionIdBytes =
             Encoding.ASCII.GetBytes(
                 sessionId);
 
-        byte[] commandBytes =
+        var commandBytes =
             Encoding.UTF8.GetBytes(
                 command);
 
@@ -329,24 +325,18 @@ public static class VaultTransportClient
         {
             if (directionBytes.Length >
                 byte.MaxValue)
-            {
                 throw new SecurityException(
                     "Invalid IPC direction.");
-            }
 
             if (sessionIdBytes.Length >
                 byte.MaxValue)
-            {
                 throw new SecurityException(
                     "Invalid IPC session.");
-            }
 
             if (commandBytes.Length >
                 ushort.MaxValue)
-            {
                 throw new SecurityException(
                     "Invalid IPC command.");
-            }
 
             /*
              * Canonical AAD layout:
@@ -361,7 +351,7 @@ public static class VaultTransportClient
              * Bytes  command
              */
 
-            int length =
+            var length =
                 sizeof(int) +
                 sizeof(byte) +
                 directionBytes.Length +
@@ -371,10 +361,10 @@ public static class VaultTransportClient
                 sizeof(ushort) +
                 commandBytes.Length;
 
-            byte[] aad =
+            var aad =
                 new byte[length];
 
-            int offset = 0;
+            var offset = 0;
 
             BinaryPrimitives.WriteInt32LittleEndian(
                 aad.AsSpan(offset, sizeof(int)),
@@ -439,10 +429,8 @@ public static class VaultTransportClient
     {
         if (sessionKey.Length !=
             IpcProtocol.SessionKeySize)
-        {
             throw new SecurityException(
                 "Invalid IPC session key.");
-        }
     }
 
 
@@ -458,35 +446,25 @@ public static class VaultTransportClient
             command);
 
         if (sessionId.Length != 32)
-        {
             throw new SecurityException(
                 "Invalid IPC session.");
-        }
 
         ValidateHexSessionId(
             sessionId);
 
         if (counter == 0)
-        {
             throw new SecurityException(
                 "Invalid IPC counter.");
-        }
 
         if (string.IsNullOrWhiteSpace(command) ||
             command.Length > 128)
-        {
             throw new SecurityException(
                 "Invalid IPC command.");
-        }
 
-        foreach (char c in command)
-        {
+        foreach (var c in command)
             if (char.IsControl(c))
-            {
                 throw new SecurityException(
                     "Invalid IPC command.");
-            }
-        }
     }
 
 
@@ -502,73 +480,55 @@ public static class VaultTransportClient
 
         if (envelope.ProtocolVersion !=
             IpcProtocol.Version)
-        {
             throw new SecurityException(
                 "Unsupported IPC protocol.");
-        }
 
         if (!string.Equals(
                 envelope.Direction,
                 expectedDirection,
                 StringComparison.Ordinal))
-        {
             throw new SecurityException(
                 "Invalid IPC direction.");
-        }
 
         if (!string.Equals(
                 envelope.SessionId,
                 expectedSessionId,
                 StringComparison.Ordinal))
-        {
             throw new SecurityException(
                 "Invalid IPC session.");
-        }
 
         if (envelope.Counter !=
             expectedCounter)
-        {
             throw new SecurityException(
                 "Invalid IPC counter.");
-        }
 
         if (!string.Equals(
                 envelope.Command,
                 expectedCommand,
                 StringComparison.Ordinal))
-        {
             throw new SecurityException(
                 "Invalid IPC command.");
-        }
 
         if (envelope.Nonce is null ||
             envelope.Nonce.Length !=
             IpcProtocol.NonceSize)
-        {
             throw new SecurityException(
                 "Invalid IPC nonce.");
-        }
 
         if (envelope.Tag is null ||
             envelope.Tag.Length !=
             IpcProtocol.TagSize)
-        {
             throw new SecurityException(
                 "Invalid IPC authentication tag.");
-        }
 
         if (envelope.Ciphertext is null)
-        {
             throw new SecurityException(
                 "Invalid IPC ciphertext.");
-        }
 
         if (envelope.Ciphertext.Length >
             IpcProtocol.MaxCiphertextSize)
-        {
             throw new SecurityException(
                 "Invalid IPC ciphertext.");
-        }
 
         ValidateMetadata(
             envelope.SessionId,
@@ -580,18 +540,16 @@ public static class VaultTransportClient
     private static void ValidateHexSessionId(
         string sessionId)
     {
-        foreach (char c in sessionId)
+        foreach (var c in sessionId)
         {
-            bool valid =
+            var valid =
                 c is >= '0' and <= '9'
-                or >= 'A' and <= 'F'
-                or >= 'a' and <= 'f';
+                    or >= 'A' and <= 'F'
+                    or >= 'a' and <= 'f';
 
             if (!valid)
-            {
                 throw new SecurityException(
                     "Invalid IPC session.");
-            }
         }
     }
 }

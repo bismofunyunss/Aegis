@@ -1,64 +1,48 @@
-﻿using Aegis.App.Crypto;
+﻿using System.Diagnostics;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Aegis.App.IO;
 using Aegis.App.Ipc;
-using Aegis.Contracts;
-using System.Diagnostics;
-using System.IO;
-using System.Security;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
-using System.Windows;
+using Aegis.App.Session;
 
 namespace Aegis.App.Vault.VaultEntry;
 
 internal static class VaultService
 {
-    private const string VaultFileName =
-        "vault.dat";
-
-    private static readonly JsonSerializerOptions JsonOptions =
-        new()
-        {
-            WriteIndented = false
-        };
-
-
     // ============================================================
     // SAVE VAULT
     // ============================================================
 
     public static async Task SaveVaultAsync(
-    IProgress<double>? progress = null,
-    CancellationToken cancellationToken = default)
+        IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        string username =
+        var username =
             ClientSessionManager.Current.Username;
 
         if (string.IsNullOrWhiteSpace(username))
-        {
             throw new InvalidOperationException(
                 "No authenticated user.");
-        }
 
-        string userFolder =
+        var userFolder =
             Folders.GetUserFolder(username);
 
         Directory.CreateDirectory(userFolder);
 
-        string vaultPath =
+        var vaultPath =
             Path.Combine(
                 userFolder,
                 "vault.dat");
 
-        string tempPlaintext =
+        var tempPlaintext =
             Path.Combine(
                 Path.GetTempPath(),
                 $"aegis-vault-{Guid.NewGuid():N}.json");
 
-        List<VaultEntryDto> dtoEntries = new();
+        List<VaultEntryDto> dtoEntries = [];
 
         try
         {
@@ -66,60 +50,51 @@ internal static class VaultService
             // BUILD DTOs
             // ========================================================
 
-            foreach (SecureVaultEntry entry in VaultState.Items)
+            foreach (var entry in VaultState.Items)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                byte[] password =
-                    entry.GetPasswordBytes();
-
-                byte[] notes =
-                    entry.GetNotesBytes();
+                var accountEntry = entry.GetAccountBytes();
+                var usernameEntry = entry.GetUsernameBytes();
+                var emailEntry = entry.GetEmailBytes();
+                var passwordEntry = entry.GetPasswordBytes();
+                var notesEntry = entry.GetNotesBytes();
 
                 try
                 {
                     dtoEntries.Add(
                         new VaultEntryDto
                         {
-                            Account =
-                                entry.Account,
-
-                            Username =
-                                entry.Username,
-
-                            Email =
-                                entry.Email,
-
-                            Password =
-                                password,
-
-                            Notes =
-                                notes
+                            Account = accountEntry,
+                            Username = usernameEntry,
+                            Email = emailEntry,
+                            Password = passwordEntry,
+                            Notes = notesEntry
                         });
 
                     Debug.WriteLine(
-    $"SAVE ENTRY: {entry.Account}");
+                        $"SAVE ENTRY: Account bytes = {accountEntry.Length}");
 
                     Debug.WriteLine(
-                        $"Password bytes BEFORE serialization: {password.Length}");
+                        $"Password bytes BEFORE serialization: {passwordEntry.Length}");
 
                     Debug.WriteLine(
-                        $"Notes bytes BEFORE serialization: {notes.Length}");
+                        $"Notes bytes BEFORE serialization: {notesEntry.Length}");
 
-                    // Ownership moved into the DTO.
-                    password =
-                        Array.Empty<byte>();
-
-                    notes =
-                        Array.Empty<byte>();
+                    // Ownership transferred to the DTO.
+                    accountEntry = [];
+                    usernameEntry = [];
+                    emailEntry = [];
+                    passwordEntry = [];
+                    notesEntry = [];
                 }
                 finally
                 {
-                    CryptographicOperations.ZeroMemory(
-                        password);
-
-                    CryptographicOperations.ZeroMemory(
-                        notes);
+                    CryptographicOperations.ZeroMemory(accountEntry);
+                    CryptographicOperations.ZeroMemory(usernameEntry);
+                    CryptographicOperations.ZeroMemory(emailEntry);
+                    CryptographicOperations.ZeroMemory(passwordEntry);
+                    CryptographicOperations.ZeroMemory(notesEntry);
                 }
             }
 
@@ -127,7 +102,7 @@ internal static class VaultService
             // SERIALIZE
             // ========================================================
 
-            string json =
+            var json =
                 JsonSerializer.Serialize(
                     dtoEntries,
                     new JsonSerializerOptions
@@ -151,7 +126,7 @@ internal static class VaultService
             // CLEAR PLAINTEXT ARRAYS FROM DTOs
             // ========================================================
 
-            foreach (VaultEntryDto dto in dtoEntries)
+            foreach (var dto in dtoEntries)
             {
                 CryptographicOperations.ZeroMemory(
                     dto.Password);
@@ -160,10 +135,10 @@ internal static class VaultService
                     dto.Notes);
 
                 dto.Password =
-                    Array.Empty<byte>();
+                    [];
 
                 dto.Notes =
-                    Array.Empty<byte>();
+                    [];
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -172,33 +147,24 @@ internal static class VaultService
             // ENCRYPT TEMPORARY VAULT FILE
             // ========================================================
 
-            FileOperationResult? encryptionResult =
+            var encryptionResult =
                 await AppServices.Core.EncryptFile(
                     tempPlaintext,
                     progress,
-                    cancellationToken);
-
-            if (encryptionResult is null)
-            {
-                throw new InvalidOperationException(
+                    cancellationToken) ?? throw new InvalidOperationException(
                     "File encryption returned no result.");
-            }
 
-            string producedEncrypted =
+            var producedEncrypted =
                 encryptionResult.OutputPath;
 
             if (string.IsNullOrWhiteSpace(producedEncrypted))
-            {
                 throw new InvalidOperationException(
                     "File encryption returned an empty output path.");
-            }
 
             if (!File.Exists(producedEncrypted))
-            {
                 throw new FileNotFoundException(
                     "Encrypted vault file was not created.",
                     producedEncrypted);
-            }
 
             // ========================================================
             // MOVE ENCRYPTED FILE INTO USER VAULT FOLDER
@@ -207,7 +173,7 @@ internal static class VaultService
             File.Move(
                 producedEncrypted,
                 vaultPath,
-                overwrite: true);
+                true);
 
             // ========================================================
             // MARK CLEAN
@@ -224,7 +190,7 @@ internal static class VaultService
             // ZERO DTO DATA
             // ========================================================
 
-            foreach (VaultEntryDto dto in dtoEntries)
+            foreach (var dto in dtoEntries)
             {
                 CryptographicOperations.ZeroMemory(
                     dto.Password);
@@ -242,11 +208,9 @@ internal static class VaultService
             try
             {
                 if (File.Exists(tempPlaintext))
-                {
                     await SecureFileEraser
                         .SecurelyEraseFileAsync(
                             tempPlaintext);
-                }
             }
             catch
             {
@@ -261,24 +225,22 @@ internal static class VaultService
     // ============================================================
 
     public static async Task LoadVaultAsync(
-     IProgress<double>? progress = null,
-     CancellationToken cancellationToken = default)
+        IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        string username =
+        var username =
             ClientSessionManager.Current.Username;
 
         if (string.IsNullOrWhiteSpace(username))
-        {
             throw new InvalidOperationException(
                 "No authenticated user.");
-        }
 
-        string userFolder =
+        var userFolder =
             Folders.GetUserFolder(username);
 
-        string vaultPath =
+        var vaultPath =
             Path.Combine(
                 userFolder,
                 "vault.dat");
@@ -290,9 +252,6 @@ internal static class VaultService
             return;
         }
 
-        RamCryptoSession ramSession =
-            VaultSessionManager.Current.RamSession;
-
         List<VaultEntryDto>? dtoEntries = null;
 
         string? decryptedPath = null;
@@ -303,33 +262,24 @@ internal static class VaultService
             // DECRYPT VAULT
             // ========================================================
 
-            FileOperationResult? decryptResult =
+            var decryptResult =
                 await AppServices.Core.DecryptFile(
                     vaultPath,
                     progress,
-                    cancellationToken);
-
-            if (decryptResult is null)
-            {
-                throw new InvalidOperationException(
+                    cancellationToken) ?? throw new InvalidOperationException(
                     "File decryption returned no result.");
-            }
 
             decryptedPath =
                 decryptResult.OutputPath;
 
             if (string.IsNullOrWhiteSpace(decryptedPath))
-            {
                 throw new InvalidOperationException(
                     "File decryption returned an empty output path.");
-            }
 
             if (!File.Exists(decryptedPath))
-            {
                 throw new FileNotFoundException(
                     "Decrypted vault file was not created.",
                     decryptedPath);
-            }
 
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -337,7 +287,7 @@ internal static class VaultService
             // READ PLAINTEXT JSON
             // ========================================================
 
-            string json =
+            var json =
                 await File.ReadAllTextAsync(
                     decryptedPath,
                     cancellationToken);
@@ -346,13 +296,7 @@ internal static class VaultService
             {
                 dtoEntries =
                     JsonSerializer.Deserialize<List<VaultEntryDto>>(
-                        json);
-
-                if (dtoEntries is null)
-                {
-                    dtoEntries =
-                        new List<VaultEntryDto>();
-                }
+                        json) ?? [];
             }
             finally
             {
@@ -365,11 +309,9 @@ internal static class VaultService
             // CLEAR CURRENT VAULT
             // ========================================================
 
-            foreach (SecureVaultEntry existingEntry
+            foreach (var existingEntry
                      in VaultState.Items)
-            {
                 existingEntry.Dispose();
-            }
 
             VaultState.Items.Clear();
 
@@ -377,39 +319,22 @@ internal static class VaultService
             // CREATE SECURE LIVE ENTRIES
             // ========================================================
 
-            foreach (VaultEntryDto dto in dtoEntries)
+            foreach (var dto in dtoEntries)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var entry =
-                    new SecureVaultEntry
-                    {
-                        Account =
-                            dto.Account,
-
-                        Username =
-                            dto.Username,
-
-                        Email =
-                            dto.Email
-                    };
+                var entry = new SecureVaultEntry();
 
                 try
                 {
-                    if (dto.Password.Length > 0)
-                    {
-                        entry.SetPassword(
-                            dto.Password);
-                    }
+                    entry.SetAccount(dto.Account);
+                    entry.SetUsername(dto.Username);
+                    entry.SetEmail(dto.Email);
 
-                    if (dto.Notes.Length > 0)
-                    {
-                        entry.SetNotes(
-                            dto.Notes);
-                    }
+                    entry.SetPassword(dto.Password);
+                    entry.SetNotes(dto.Notes);
 
-                    VaultState.Items.Add(
-                        entry);
+                    VaultState.Items.Add(entry);
                 }
                 catch
                 {
@@ -425,10 +350,10 @@ internal static class VaultService
                         dto.Notes);
 
                     dto.Password =
-                        Array.Empty<byte>();
+                        [];
 
                     dto.Notes =
-                        Array.Empty<byte>();
+                        [];
                 }
             }
 
@@ -445,7 +370,7 @@ internal static class VaultService
 
             if (dtoEntries is not null)
             {
-                foreach (VaultEntryDto dto in dtoEntries)
+                foreach (var dto in dtoEntries)
                 {
                     CryptographicOperations.ZeroMemory(
                         dto.Password);
@@ -463,7 +388,6 @@ internal static class VaultService
 
             if (!string.IsNullOrWhiteSpace(decryptedPath) &&
                 File.Exists(decryptedPath))
-            {
                 try
                 {
                     await SecureFileEraser
@@ -475,7 +399,6 @@ internal static class VaultService
                     // Never hide the original
                     // vault/decryption exception.
                 }
-            }
         }
     }
 }

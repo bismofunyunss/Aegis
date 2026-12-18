@@ -1,6 +1,6 @@
 ﻿using System.Security.Cryptography;
 
-namespace Aegis.App.Crypto;
+namespace Aegis.App.Session;
 
 public sealed class SessionKey : IDisposable
 {
@@ -8,20 +8,18 @@ public sealed class SessionKey : IDisposable
 
     private readonly Lock _lock = new();
 
-    private byte[]? _key;
-
     private bool _disposed;
+
+    private byte[]? _key;
 
     public SessionKey(byte[] key)
     {
         ArgumentNullException.ThrowIfNull(key);
 
         if (key.Length != KeySize)
-        {
             throw new ArgumentException(
                 "Invalid session key.",
                 nameof(key));
-        }
 
         _key = new byte[KeySize];
 
@@ -33,6 +31,28 @@ public sealed class SessionKey : IDisposable
             KeySize);
     }
 
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            if (_disposed)
+                return;
+
+            _disposed = true;
+
+            var key =
+                _key;
+
+            _key = null;
+
+            if (key is not null)
+                CryptographicOperations.ZeroMemory(
+                    key);
+        }
+
+        GC.SuppressFinalize(this);
+    }
+
     public byte[] Export()
     {
         lock (_lock)
@@ -41,9 +61,9 @@ public sealed class SessionKey : IDisposable
                 _disposed,
                 this);
 
-            byte[] key = _key!;
+            var key = _key!;
 
-            byte[] copy =
+            var copy =
                 new byte[key.Length];
 
             Buffer.BlockCopy(
@@ -55,29 +75,5 @@ public sealed class SessionKey : IDisposable
 
             return copy;
         }
-    }
-
-    public void Dispose()
-    {
-        lock (_lock)
-        {
-            if (_disposed)
-                return;
-
-            _disposed = true;
-
-            byte[]? key =
-                _key;
-
-            _key = null;
-
-            if (key is not null)
-            {
-                CryptographicOperations.ZeroMemory(
-                    key);
-            }
-        }
-
-        GC.SuppressFinalize(this);
     }
 }

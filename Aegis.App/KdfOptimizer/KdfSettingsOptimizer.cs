@@ -1,13 +1,9 @@
-﻿using Konscious.Security.Cryptography;
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Threading;
-using System.Threading.Tasks;
+using Konscious.Security.Cryptography;
 
-namespace Aegis.App;
+namespace Aegis.App.KdfOptimizer;
 
 public sealed record Pbkdf2OptimizationResult(
     int Iterations,
@@ -21,7 +17,7 @@ public sealed record Argon2OptimizationResult(
     double MeasuredMilliseconds,
     double TargetMilliseconds);
 
-public sealed class KdfSettingsOptimizer : IDisposable
+public sealed partial class KdfSettingsOptimizer : IDisposable
 {
     private const int HashOutputBytes = 32;
 
@@ -109,7 +105,7 @@ public sealed class KdfSettingsOptimizer : IDisposable
     // ---------------------------------------------------------------------
 
     private static readonly int[] MemoryCandidates =
-    {
+    [
         512,
         1024,
         2048,
@@ -119,14 +115,14 @@ public sealed class KdfSettingsOptimizer : IDisposable
         6144,
         7168,
         8192
-    };
+    ];
 
     // ---------------------------------------------------------------------
     // Parallelism search points
     // ---------------------------------------------------------------------
 
     private static readonly int[] ParallelismCandidates =
-    {
+    [
         1,
         2,
         4,
@@ -135,30 +131,36 @@ public sealed class KdfSettingsOptimizer : IDisposable
         12,
         16,
         20
-    };
+    ];
 
     // ---------------------------------------------------------------------
     // State
     // ---------------------------------------------------------------------
 
-    private readonly byte[] _password;
-    private readonly byte[] _salt;
+    private readonly byte[] _password = RandomNumberGenerator.GetBytes(32);
+    private readonly byte[] _salt = RandomNumberGenerator.GetBytes(32);
 
     private bool _disposed;
 
-    public KdfSettingsOptimizer()
+    public void Dispose()
     {
-        _password =
-            RandomNumberGenerator.GetBytes(32);
+        if (_disposed) return;
 
-        _salt =
-            RandomNumberGenerator.GetBytes(32);
+        CryptographicOperations.ZeroMemory(
+            _password);
+
+        CryptographicOperations.ZeroMemory(
+            _salt);
+
+        _disposed =
+            true;
     }
 
     // =====================================================================
     // PBKDF2
     // =====================================================================
 
+    [Obsolete("Obsolete")]
     public async Task<Pbkdf2OptimizationResult> OptimizePbkdf2Async(
         double targetMilliseconds,
         int minimumIterations,
@@ -180,12 +182,12 @@ public sealed class KdfSettingsOptimizer : IDisposable
 
         try
         {
-            double minimumTime =
+            var minimumTime =
                 await BenchmarkPbkdf2CachedAsync(
-                    cache,
-                    minimumIterations,
-                    cancellationToken)
-                .ConfigureAwait(false);
+                        cache,
+                        minimumIterations,
+                        cancellationToken)
+                    .ConfigureAwait(false);
 
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -193,31 +195,29 @@ public sealed class KdfSettingsOptimizer : IDisposable
              * The minimum iteration count already meets the target.
              */
             if (minimumTime >= targetMilliseconds)
-            {
                 return new Pbkdf2OptimizationResult(
                     minimumIterations,
                     minimumTime,
                     targetMilliseconds);
-            }
 
             /*
              * PBKDF2 is approximately linear in iteration count, so
              * estimate the required iteration count directly.
              */
-            int estimatedIterations =
-          EstimateIterations(
-              minimumIterations,
-              minimumTime,
-              targetMilliseconds,
-              MinimumPbkdf2Iterations,
-              MaximumPbkdf2Iterations);
+            var estimatedIterations =
+                EstimateIterations(
+                    minimumIterations,
+                    minimumTime,
+                    targetMilliseconds,
+                    MinimumPbkdf2Iterations,
+                    MaximumPbkdf2Iterations);
 
-            double estimatedTime =
+            var estimatedTime =
                 await BenchmarkPbkdf2CachedAsync(
-                    cache,
-                    estimatedIterations,
-                    cancellationToken)
-                .ConfigureAwait(false);
+                        cache,
+                        estimatedIterations,
+                        cancellationToken)
+                    .ConfigureAwait(false);
 
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -225,7 +225,6 @@ public sealed class KdfSettingsOptimizer : IDisposable
              * We now have a bracket if the estimate reached the target.
              */
             if (estimatedTime >= targetMilliseconds)
-            {
                 return await RefinePbkdf2Async(
                         cache,
                         minimumIterations,
@@ -235,34 +234,32 @@ public sealed class KdfSettingsOptimizer : IDisposable
                         targetMilliseconds,
                         cancellationToken)
                     .ConfigureAwait(false);
-            }
 
             /*
              * The direct estimate undershot.
              *
              * Recalculate directly from the actual measured point.
              */
-            int nextEstimate =
-            EstimateIterations(
-                minimumIterations,
-                minimumTime,
-                targetMilliseconds,
-                MinimumPbkdf2Iterations,
-                MaximumPbkdf2Iterations);
+            var nextEstimate =
+                EstimateIterations(
+                    minimumIterations,
+                    minimumTime,
+                    targetMilliseconds,
+                    MinimumPbkdf2Iterations,
+                    MaximumPbkdf2Iterations);
 
             if (nextEstimate > estimatedIterations)
             {
-                double nextTime =
+                var nextTime =
                     await BenchmarkPbkdf2CachedAsync(
-                        cache,
-                        nextEstimate,
-                        cancellationToken)
-                    .ConfigureAwait(false);
+                            cache,
+                            nextEstimate,
+                            cancellationToken)
+                        .ConfigureAwait(false);
 
                 cancellationToken.ThrowIfCancellationRequested();
 
                 if (nextTime >= targetMilliseconds)
-                {
                     return await RefinePbkdf2Async(
                             cache,
                             estimatedIterations,
@@ -272,7 +269,6 @@ public sealed class KdfSettingsOptimizer : IDisposable
                             targetMilliseconds,
                             cancellationToken)
                         .ConfigureAwait(false);
-                }
 
                 estimatedIterations =
                     nextEstimate;
@@ -286,36 +282,33 @@ public sealed class KdfSettingsOptimizer : IDisposable
              */
             if (estimatedIterations >=
                 MaximumPbkdf2Iterations)
-            {
                 return new Pbkdf2OptimizationResult(
                     estimatedIterations,
                     estimatedTime,
                     targetMilliseconds);
-            }
 
             /*
              * One final proportional estimate.
              */
-            int finalEstimate =
-       EstimateIterations(
-           minimumIterations,
-           minimumTime,
-           targetMilliseconds,
-           MinimumPbkdf2Iterations,
-           MaximumPbkdf2Iterations);
+            var finalEstimate =
+                EstimateIterations(
+                    minimumIterations,
+                    minimumTime,
+                    targetMilliseconds,
+                    MinimumPbkdf2Iterations,
+                    MaximumPbkdf2Iterations);
 
-            double finalTime =
+            var finalTime =
                 await BenchmarkPbkdf2CachedAsync(
-                    cache,
-                    finalEstimate,
-                    cancellationToken)
-                .ConfigureAwait(false);
+                        cache,
+                        finalEstimate,
+                        cancellationToken)
+                    .ConfigureAwait(false);
 
             cancellationToken.ThrowIfCancellationRequested();
 
             if (finalTime >= targetMilliseconds &&
                 finalEstimate > estimatedIterations)
-            {
                 return await RefinePbkdf2Async(
                         cache,
                         estimatedIterations,
@@ -325,7 +318,6 @@ public sealed class KdfSettingsOptimizer : IDisposable
                         targetMilliseconds,
                         cancellationToken)
                     .ConfigureAwait(false);
-            }
 
             return new Pbkdf2OptimizationResult(
                 finalEstimate,
@@ -352,11 +344,10 @@ public sealed class KdfSettingsOptimizer : IDisposable
         ThrowIfDisposed();
         ValidateTarget(targetMilliseconds);
 
-        currentIterations =
-            Math.Clamp(
-                currentIterations,
-                MinimumArgon2Iterations,
-                MaximumArgon2Iterations);
+        Math.Clamp(
+            currentIterations,
+            MinimumArgon2Iterations,
+            MaximumArgon2Iterations);
 
         currentParallelism =
             Math.Clamp(
@@ -364,16 +355,14 @@ public sealed class KdfSettingsOptimizer : IDisposable
                 MinimumArgon2Parallelism,
                 MaximumArgon2Parallelism);
 
-        int safeMaximumMemoryMiB =
+        var safeMaximumMemoryMiB =
             CalculateSafeMaximumMemoryMiB();
 
         if (safeMaximumMemoryMiB <
             MinimumArgon2MemoryMiB)
-        {
             throw new InvalidOperationException(
                 "The system does not have enough safe memory " +
                 "for the minimum Argon2 configuration.");
-        }
 
         currentMemoryMiB =
             Math.Clamp(
@@ -392,14 +381,14 @@ public sealed class KdfSettingsOptimizer : IDisposable
             // Step 1: determine best parallelism at current memory
             // -------------------------------------------------------------
 
-            int bestParallelism =
+            var bestParallelism =
                 await FindBestParallelismAsync(
-                    currentMemoryMiB,
-                    currentParallelism,
-                    safeMaximumMemoryMiB,
-                    cache,
-                    cancellationToken)
-                .ConfigureAwait(false);
+                        currentMemoryMiB,
+                        currentParallelism,
+                        safeMaximumMemoryMiB,
+                        cache,
+                        cancellationToken)
+                    .ConfigureAwait(false);
 
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -407,16 +396,14 @@ public sealed class KdfSettingsOptimizer : IDisposable
             // Step 2: construct deterministic memory search set
             // -------------------------------------------------------------
 
-            int[] memoryLevels =
+            var memoryLevels =
                 BuildMemoryLevels(
                     currentMemoryMiB,
                     safeMaximumMemoryMiB);
 
             if (memoryLevels.Length == 0)
-            {
                 throw new InvalidOperationException(
                     "No valid Argon2 memory configurations were generated.");
-            }
 
             var configurations =
                 new List<Argon2Configuration>(
@@ -426,7 +413,7 @@ public sealed class KdfSettingsOptimizer : IDisposable
             // Step 3: benchmark one Argon2 iteration at every memory level
             // -------------------------------------------------------------
 
-            foreach (int memoryMiB in memoryLevels)
+            foreach (var memoryMiB in memoryLevels)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -436,13 +423,13 @@ public sealed class KdfSettingsOptimizer : IDisposable
                 {
                     benchmarkMilliseconds =
                         await BenchmarkArgon2CachedAsync(
-                            cache,
-                            memoryMiB,
-                            MinimumArgon2Iterations,
-                            bestParallelism,
-                            safeMaximumMemoryMiB,
-                            cancellationToken)
-                        .ConfigureAwait(false);
+                                cache,
+                                memoryMiB,
+                                MinimumArgon2Iterations,
+                                bestParallelism,
+                                safeMaximumMemoryMiB,
+                                cancellationToken)
+                            .ConfigureAwait(false);
                 }
                 catch (OutOfMemoryException)
                 {
@@ -459,9 +446,7 @@ public sealed class KdfSettingsOptimizer : IDisposable
 
                 if (!IsValidMeasurement(
                         benchmarkMilliseconds))
-                {
                     continue;
-                }
 
                 /*
                  * We are measuring one iteration because:
@@ -471,15 +456,13 @@ public sealed class KdfSettingsOptimizer : IDisposable
                  * Keep this division anyway so the code remains correct
                  * if that constant is changed later.
                  */
-                double oneIterationMilliseconds =
+                var oneIterationMilliseconds =
                     benchmarkMilliseconds /
                     MinimumArgon2Iterations;
 
                 if (!IsValidMeasurement(
                         oneIterationMilliseconds))
-                {
                     continue;
-                }
 
                 /*
                  * If one iteration is already unusually expensive, it is
@@ -499,16 +482,14 @@ public sealed class KdfSettingsOptimizer : IDisposable
                     continue;
                 }
 
-                double iterations =
+                var iterations =
                     targetMilliseconds /
                     oneIterationMilliseconds;
 
                 if (double.IsNaN(iterations) ||
                     double.IsInfinity(iterations) ||
                     iterations <= 0)
-                {
                     continue;
-                }
 
                 configurations.Add(
                     new Argon2Configuration(
@@ -519,10 +500,8 @@ public sealed class KdfSettingsOptimizer : IDisposable
             }
 
             if (configurations.Count == 0)
-            {
                 throw new InvalidOperationException(
                     "Unable to benchmark a usable Argon2 configuration.");
-            }
 
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -530,14 +509,14 @@ public sealed class KdfSettingsOptimizer : IDisposable
             // Step 4: choose memory configuration
             // -------------------------------------------------------------
 
-            Argon2Configuration selectedConfiguration =
+            var selectedConfiguration =
                 SelectMemoryConfiguration(
                     configurations,
                     targetMilliseconds);
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            int estimatedIterations =
+            var estimatedIterations =
                 ClampIterations(
                     selectedConfiguration.EstimatedIterations);
 
@@ -551,14 +530,14 @@ public sealed class KdfSettingsOptimizer : IDisposable
             {
                 candidate =
                     await RefineArgon2Async(
-                        selectedConfiguration.MemoryMiB,
-                        selectedConfiguration.Parallelism,
-                        estimatedIterations,
-                        targetMilliseconds,
-                        safeMaximumMemoryMiB,
-                        cache,
-                        cancellationToken)
-                    .ConfigureAwait(false);
+                            selectedConfiguration.MemoryMiB,
+                            selectedConfiguration.Parallelism,
+                            estimatedIterations,
+                            targetMilliseconds,
+                            safeMaximumMemoryMiB,
+                            cache,
+                            cancellationToken)
+                        .ConfigureAwait(false);
             }
             catch (OutOfMemoryException)
             {
@@ -572,42 +551,37 @@ public sealed class KdfSettingsOptimizer : IDisposable
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            int selectedIndex =
+            var selectedIndex =
                 FindConfigurationIndex(
                     configurations,
                     selectedConfiguration);
 
-            Argon2Candidate? bestCandidate =
+            var bestCandidate =
                 candidate;
 
             // -------------------------------------------------------------
             // Step 6: examine neighboring memory configurations
             // -------------------------------------------------------------
 
-            for (int offset = -1;
+            for (var offset = -1;
                  offset <= 1;
                  offset++)
             {
-                if (offset == 0)
-                {
-                    continue;
-                }
+                if (offset == 0) continue;
 
-                int index =
+                var index =
                     selectedIndex + offset;
 
                 if (index < 0 ||
                     index >= configurations.Count)
-                {
                     continue;
-                }
 
                 cancellationToken.ThrowIfCancellationRequested();
 
-                Argon2Configuration configuration =
+                var configuration =
                     configurations[index];
 
-                int iterations =
+                var iterations =
                     ClampIterations(
                         configuration.EstimatedIterations);
 
@@ -617,14 +591,14 @@ public sealed class KdfSettingsOptimizer : IDisposable
                 {
                     neighbor =
                         await RefineArgon2Async(
-                            configuration.MemoryMiB,
-                            configuration.Parallelism,
-                            iterations,
-                            targetMilliseconds,
-                            safeMaximumMemoryMiB,
-                            cache,
-                            cancellationToken)
-                        .ConfigureAwait(false);
+                                configuration.MemoryMiB,
+                                configuration.Parallelism,
+                                iterations,
+                                targetMilliseconds,
+                                safeMaximumMemoryMiB,
+                                cache,
+                                cancellationToken)
+                            .ConfigureAwait(false);
                 }
                 catch (OutOfMemoryException)
                 {
@@ -650,10 +624,8 @@ public sealed class KdfSettingsOptimizer : IDisposable
             }
 
             if (!bestCandidate.HasValue)
-            {
                 throw new InvalidOperationException(
                     "Unable to produce a valid Argon2 candidate.");
-            }
 
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -667,13 +639,13 @@ public sealed class KdfSettingsOptimizer : IDisposable
             {
                 finalMilliseconds =
                     await BenchmarkArgon2CachedAsync(
-                        cache,
-                        bestCandidate.Value.MemoryMiB,
-                        bestCandidate.Value.Iterations,
-                        bestCandidate.Value.Parallelism,
-                        safeMaximumMemoryMiB,
-                        cancellationToken)
-                    .ConfigureAwait(false);
+                            cache,
+                            bestCandidate.Value.MemoryMiB,
+                            bestCandidate.Value.Iterations,
+                            bestCandidate.Value.Parallelism,
+                            safeMaximumMemoryMiB,
+                            cancellationToken)
+                        .ConfigureAwait(false);
             }
             catch (OutOfMemoryException)
             {
@@ -688,10 +660,8 @@ public sealed class KdfSettingsOptimizer : IDisposable
 
             if (!IsValidMeasurement(
                     finalMilliseconds))
-            {
                 throw new InvalidOperationException(
                     "The final Argon2 benchmark produced an invalid runtime.");
-            }
 
             return new Argon2OptimizationResult(
                 bestCandidate.Value.Iterations,
@@ -726,22 +696,17 @@ public sealed class KdfSettingsOptimizer : IDisposable
                 currentParallelism
             };
 
-        foreach (int value in ParallelismCandidates)
-        {
-            if (value >= MinimumArgon2Parallelism &&
-                value <= MaximumArgon2Parallelism)
-            {
+        foreach (var value in ParallelismCandidates)
+            if (value is >= MinimumArgon2Parallelism and <= MaximumArgon2Parallelism)
                 candidates.Add(value);
-            }
-        }
 
-        int bestParallelism =
+        var bestParallelism =
             0;
 
-        double bestTime =
+        var bestTime =
             double.MaxValue;
 
-        foreach (int parallelism in candidates)
+        foreach (var parallelism in candidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -751,13 +716,13 @@ public sealed class KdfSettingsOptimizer : IDisposable
             {
                 time =
                     await BenchmarkArgon2CachedAsync(
-                        cache,
-                        memoryMiB,
-                        MinimumArgon2Iterations,
-                        parallelism,
-                        safeMaximumMemoryMiB,
-                        cancellationToken)
-                    .ConfigureAwait(false);
+                            cache,
+                            memoryMiB,
+                            MinimumArgon2Iterations,
+                            parallelism,
+                            safeMaximumMemoryMiB,
+                            cancellationToken)
+                        .ConfigureAwait(false);
             }
             catch (OutOfMemoryException)
             {
@@ -771,10 +736,7 @@ public sealed class KdfSettingsOptimizer : IDisposable
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (!IsValidMeasurement(time))
-            {
-                continue;
-            }
+            if (!IsValidMeasurement(time)) continue;
 
             /*
              * Never choose a configuration merely because it produced
@@ -791,11 +753,9 @@ public sealed class KdfSettingsOptimizer : IDisposable
         }
 
         if (bestParallelism == 0)
-        {
             throw new InvalidOperationException(
                 "Unable to benchmark any supported Argon2 parallelism " +
                 "configuration at the current memory size.");
-        }
 
         return bestParallelism;
     }
@@ -821,35 +781,31 @@ public sealed class KdfSettingsOptimizer : IDisposable
                 MinimumArgon2Iterations,
                 MaximumArgon2Iterations);
 
-        double estimatedTime =
+        var estimatedTime =
             await BenchmarkArgon2CachedAsync(
-                cache,
-                memoryMiB,
-                estimatedIterations,
-                parallelism,
-                safeMaximumMemoryMiB,
-                cancellationToken)
-            .ConfigureAwait(false);
+                    cache,
+                    memoryMiB,
+                    estimatedIterations,
+                    parallelism,
+                    safeMaximumMemoryMiB,
+                    cancellationToken)
+                .ConfigureAwait(false);
 
         cancellationToken.ThrowIfCancellationRequested();
 
         if (!IsValidMeasurement(estimatedTime))
-        {
             throw new InvalidOperationException(
                 "Argon2 refinement produced an invalid measurement.");
-        }
 
         /*
          * Exact hit.
          */
         if (estimatedTime == targetMilliseconds)
-        {
             return new Argon2Candidate(
                 memoryMiB,
                 estimatedIterations,
                 parallelism,
                 estimatedTime);
-        }
 
         // -------------------------------------------------------------
         // Case 1: estimated point is below target.
@@ -859,16 +815,16 @@ public sealed class KdfSettingsOptimizer : IDisposable
 
         if (estimatedTime < targetMilliseconds)
         {
-            int lowerIterations =
+            var lowerIterations =
                 estimatedIterations;
 
-            double lowerTime =
+            var lowerTime =
                 estimatedTime;
 
-            int upperIterations =
+            var upperIterations =
                 estimatedIterations;
 
-            double upperTime =
+            var upperTime =
                 estimatedTime;
 
             while (upperIterations <
@@ -878,37 +834,33 @@ public sealed class KdfSettingsOptimizer : IDisposable
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                int next =
+                var next =
                     CalculateNextHigherIterations(
                         upperIterations,
                         upperTime,
                         targetMilliseconds);
 
                 if (next <= upperIterations)
-                {
                     next =
                         Math.Min(
                             MaximumArgon2Iterations,
                             upperIterations + 1);
-                }
 
-                double nextTime =
+                var nextTime =
                     await BenchmarkArgon2CachedAsync(
-                        cache,
-                        memoryMiB,
-                        next,
-                        parallelism,
-                        safeMaximumMemoryMiB,
-                        cancellationToken)
-                    .ConfigureAwait(false);
+                            cache,
+                            memoryMiB,
+                            next,
+                            parallelism,
+                            safeMaximumMemoryMiB,
+                            cancellationToken)
+                        .ConfigureAwait(false);
 
                 cancellationToken.ThrowIfCancellationRequested();
 
                 if (!IsValidMeasurement(nextTime))
-                {
                     throw new InvalidOperationException(
                         "Argon2 refinement produced an invalid measurement.");
-                }
 
                 lowerIterations =
                     upperIterations;
@@ -932,7 +884,6 @@ public sealed class KdfSettingsOptimizer : IDisposable
              * Target is unreachable with the supported maximum.
              */
             if (upperTime < targetMilliseconds)
-            {
                 return SelectClosestArgon2Candidate(
                     new Argon2Candidate(
                         memoryMiB,
@@ -945,7 +896,6 @@ public sealed class KdfSettingsOptimizer : IDisposable
                         parallelism,
                         upperTime),
                     targetMilliseconds);
-            }
 
             /*
              * Target is bracketed.
@@ -970,54 +920,50 @@ public sealed class KdfSettingsOptimizer : IDisposable
         // Expand downward until target is bracketed or minimum is reached.
         // -------------------------------------------------------------
 
-        int upperIterationsAbove =
+        var upperIterationsAbove =
             estimatedIterations;
 
-        double upperTimeAbove =
+        var upperTimeAbove =
             estimatedTime;
 
-        int lowerIterationsAbove =
+        var lowerIterationsAbove =
             estimatedIterations;
 
-        double lowerTimeAbove =
+        var lowerTimeAbove =
             estimatedTime;
 
         while (lowerIterationsAbove >
-                   MinimumArgon2Iterations &&
+               MinimumArgon2Iterations &&
                lowerTimeAbove >=
-                   targetMilliseconds)
+               targetMilliseconds)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            int next =
+            var next =
                 CalculateNextLowerIterations(
                     lowerIterationsAbove);
 
             if (next >= lowerIterationsAbove)
-            {
                 next =
                     Math.Max(
                         MinimumArgon2Iterations,
                         lowerIterationsAbove - 1);
-            }
 
-            double nextTime =
+            var nextTime =
                 await BenchmarkArgon2CachedAsync(
-                    cache,
-                    memoryMiB,
-                    next,
-                    parallelism,
-                    safeMaximumMemoryMiB,
-                    cancellationToken)
-                .ConfigureAwait(false);
+                        cache,
+                        memoryMiB,
+                        next,
+                        parallelism,
+                        safeMaximumMemoryMiB,
+                        cancellationToken)
+                    .ConfigureAwait(false);
 
             cancellationToken.ThrowIfCancellationRequested();
 
             if (!IsValidMeasurement(nextTime))
-            {
                 throw new InvalidOperationException(
                     "Argon2 refinement produced an invalid measurement.");
-            }
 
             upperIterationsAbove =
                 lowerIterationsAbove;
@@ -1036,7 +982,6 @@ public sealed class KdfSettingsOptimizer : IDisposable
          * Target is unreachable below the minimum.
          */
         if (lowerTimeAbove >= targetMilliseconds)
-        {
             return SelectClosestArgon2Candidate(
                 new Argon2Candidate(
                     memoryMiB,
@@ -1049,7 +994,6 @@ public sealed class KdfSettingsOptimizer : IDisposable
                     parallelism,
                     upperTimeAbove),
                 targetMilliseconds);
-        }
 
         /*
          * Target is bracketed.
@@ -1087,28 +1031,26 @@ public sealed class KdfSettingsOptimizer : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            int midpoint =
+            var midpoint =
                 lowerIterations +
-                ((upperIterations -
-                  lowerIterations) / 2);
+                (upperIterations -
+                 lowerIterations) / 2;
 
-            double midpointTime =
+            var midpointTime =
                 await BenchmarkArgon2CachedAsync(
-                    cache,
-                    memoryMiB,
-                    midpoint,
-                    parallelism,
-                    safeMaximumMemoryMiB,
-                    cancellationToken)
-                .ConfigureAwait(false);
+                        cache,
+                        memoryMiB,
+                        midpoint,
+                        parallelism,
+                        safeMaximumMemoryMiB,
+                        cancellationToken)
+                    .ConfigureAwait(false);
 
             cancellationToken.ThrowIfCancellationRequested();
 
             if (!IsValidMeasurement(midpointTime))
-            {
                 throw new InvalidOperationException(
                     "Argon2 binary search produced an invalid measurement.");
-            }
 
             if (midpointTime <
                 targetMilliseconds)
@@ -1147,6 +1089,7 @@ public sealed class KdfSettingsOptimizer : IDisposable
     // PBKDF2 refinement
     // =====================================================================
 
+    [Obsolete("Obsolete")]
     private async Task<Pbkdf2OptimizationResult> RefinePbkdf2Async(
         Dictionary<int, double> cache,
         int lowerIterations,
@@ -1162,18 +1105,18 @@ public sealed class KdfSettingsOptimizer : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            int midpoint =
+            var midpoint =
                 lowerIterations +
                 (int)(
                     ((long)upperIterations -
                      lowerIterations) / 2);
 
-            double midpointTime =
+            var midpointTime =
                 await BenchmarkPbkdf2CachedAsync(
-                    cache,
-                    midpoint,
-                    cancellationToken)
-                .ConfigureAwait(false);
+                        cache,
+                        midpoint,
+                        cancellationToken)
+                    .ConfigureAwait(false);
 
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -1196,7 +1139,7 @@ public sealed class KdfSettingsOptimizer : IDisposable
             }
         }
 
-        bool useLower =
+        var useLower =
             Math.Abs(
                 lowerTime -
                 targetMilliseconds)
@@ -1219,6 +1162,7 @@ public sealed class KdfSettingsOptimizer : IDisposable
     // PBKDF2 benchmark
     // =====================================================================
 
+    [Obsolete("Obsolete")]
     private async Task<double> BenchmarkPbkdf2CachedAsync(
         Dictionary<int, double> cache,
         int iterations,
@@ -1226,27 +1170,20 @@ public sealed class KdfSettingsOptimizer : IDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (iterations <
-                MinimumPbkdf2Iterations ||
-            iterations >
-                MaximumPbkdf2Iterations)
-        {
+        if (iterations is < MinimumPbkdf2Iterations or > MaximumPbkdf2Iterations)
             throw new ArgumentOutOfRangeException(
                 nameof(iterations));
-        }
 
         if (cache.TryGetValue(
                 iterations,
-                out double cached))
-        {
+                out var cached))
             return cached;
-        }
 
-        double result =
+        var result =
             await BenchmarkPbkdf2Async(
-                iterations,
-                cancellationToken)
-            .ConfigureAwait(false);
+                    iterations,
+                    cancellationToken)
+                .ConfigureAwait(false);
 
         cache[iterations] =
             result;
@@ -1254,6 +1191,7 @@ public sealed class KdfSettingsOptimizer : IDisposable
         return result;
     }
 
+    [Obsolete("Obsolete")]
     private async Task<double> BenchmarkPbkdf2Async(
         int iterations,
         CancellationToken cancellationToken)
@@ -1261,32 +1199,32 @@ public sealed class KdfSettingsOptimizer : IDisposable
         cancellationToken.ThrowIfCancellationRequested();
 
         return await Task.Run(
-            () =>
-            {
-                cancellationToken.ThrowIfCancellationRequested();
+                () =>
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
 
-                using var pbkdf2 =
-                    new Rfc2898DeriveBytes(
-                        _password,
-                        _salt,
-                        iterations,
-                        HashAlgorithmName.SHA256);
+                    using var pbkdf2 =
+                        new Rfc2898DeriveBytes(
+                            _password,
+                            _salt,
+                            iterations,
+                            HashAlgorithmName.SHA256);
 
-                Stopwatch stopwatch =
-                    Stopwatch.StartNew();
+                    var stopwatch =
+                        Stopwatch.StartNew();
 
-                byte[] output =
-                    pbkdf2.GetBytes(
-                        HashOutputBytes);
+                    var output =
+                        pbkdf2.GetBytes(
+                            HashOutputBytes);
 
-                stopwatch.Stop();
+                    stopwatch.Stop();
 
-                CryptographicOperations.ZeroMemory(
-                    output);
+                    CryptographicOperations.ZeroMemory(
+                        output);
 
-                return stopwatch.Elapsed.TotalMilliseconds;
-            },
-            CancellationToken.None)
+                    return stopwatch.Elapsed.TotalMilliseconds;
+                },
+                CancellationToken.None)
             .ConfigureAwait(false);
     }
 
@@ -1305,31 +1243,19 @@ public sealed class KdfSettingsOptimizer : IDisposable
         cancellationToken.ThrowIfCancellationRequested();
 
         if (memoryMiB <
-                MinimumArgon2MemoryMiB ||
+            MinimumArgon2MemoryMiB ||
             memoryMiB >
-                safeMaximumMemoryMiB)
-        {
+            safeMaximumMemoryMiB)
             throw new ArgumentOutOfRangeException(
                 nameof(memoryMiB));
-        }
 
-        if (iterations <
-                MinimumArgon2Iterations ||
-            iterations >
-                MaximumArgon2Iterations)
-        {
+        if (iterations is < MinimumArgon2Iterations or > MaximumArgon2Iterations)
             throw new ArgumentOutOfRangeException(
                 nameof(iterations));
-        }
 
-        if (parallelism <
-                MinimumArgon2Parallelism ||
-            parallelism >
-                MaximumArgon2Parallelism)
-        {
+        if (parallelism is < MinimumArgon2Parallelism or > MaximumArgon2Parallelism)
             throw new ArgumentOutOfRangeException(
                 nameof(parallelism));
-        }
 
         var key =
             new Argon2BenchmarkKey(
@@ -1339,18 +1265,16 @@ public sealed class KdfSettingsOptimizer : IDisposable
 
         if (cache.TryGetValue(
                 key,
-                out double cached))
-        {
+                out var cached))
             return cached;
-        }
 
-        double result =
+        var result =
             await BenchmarkArgon2Async(
-                memoryMiB,
-                iterations,
-                parallelism,
-                cancellationToken)
-            .ConfigureAwait(false);
+                    memoryMiB,
+                    iterations,
+                    parallelism,
+                    cancellationToken)
+                .ConfigureAwait(false);
 
         cache[key] =
             result;
@@ -1371,60 +1295,58 @@ public sealed class KdfSettingsOptimizer : IDisposable
          *
          * Konscious.Security.Cryptography.Argon2 uses 1 KiB blocks.
          */
-        int memoryKiB =
+        var memoryKiB =
             checked(
                 memoryMiB *
                 1024);
 
         return await Task.Run(
-            async () =>
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                using var argon2 =
-                    new Argon2id(_password)
-                    {
-                        Salt =
-                            _salt,
-
-                        DegreeOfParallelism =
-                            parallelism,
-
-                        Iterations =
-                            iterations,
-
-                        MemorySize =
-                            memoryKiB
-                    };
-
-                byte[]? output =
-                    null;
-
-                try
+                async () =>
                 {
-                    Stopwatch stopwatch =
-                        Stopwatch.StartNew();
+                    cancellationToken.ThrowIfCancellationRequested();
 
-                    output =
-                        await argon2
-                            .GetBytesAsync(
-                                HashOutputBytes)
-                            .ConfigureAwait(false);
+                    using var argon2 =
+                        new Argon2id(_password)
+                        {
+                            Salt =
+                                _salt,
 
-                    stopwatch.Stop();
+                            DegreeOfParallelism =
+                                parallelism,
 
-                    return stopwatch.Elapsed.TotalMilliseconds;
-                }
-                finally
-                {
-                    if (output is not null)
+                            Iterations =
+                                iterations,
+
+                            MemorySize =
+                                memoryKiB
+                        };
+
+                    byte[]? output =
+                        null;
+
+                    try
                     {
-                        CryptographicOperations.ZeroMemory(
-                            output);
+                        var stopwatch =
+                            Stopwatch.StartNew();
+
+                        output =
+                            await argon2
+                                .GetBytesAsync(
+                                    HashOutputBytes)
+                                .ConfigureAwait(false);
+
+                        stopwatch.Stop();
+
+                        return stopwatch.Elapsed.TotalMilliseconds;
                     }
-                }
-            },
-            CancellationToken.None)
+                    finally
+                    {
+                        if (output is not null)
+                            CryptographicOperations.ZeroMemory(
+                                output);
+                    }
+                },
+                CancellationToken.None)
             .ConfigureAwait(false);
     }
 
@@ -1438,11 +1360,9 @@ public sealed class KdfSettingsOptimizer : IDisposable
             double targetMilliseconds)
     {
         if (configurations.Count == 0)
-        {
             throw new ArgumentException(
                 "No Argon2 configurations are available.",
                 nameof(configurations));
-        }
 
         Argon2Configuration? bestReachable =
             null;
@@ -1451,38 +1371,29 @@ public sealed class KdfSettingsOptimizer : IDisposable
          * Prefer the highest memory configuration that can theoretically
          * reach the target within the supported 1..64 iteration range.
          */
-        foreach (Argon2Configuration configuration
+        foreach (var configuration
                  in configurations)
         {
-            double maximumRuntime =
+            var maximumRuntime =
                 configuration.OneIterationMilliseconds *
                 MaximumArgon2Iterations;
 
             if (!IsValidMeasurement(
                     maximumRuntime))
-            {
                 continue;
-            }
 
             if (maximumRuntime <
                 targetMilliseconds)
-            {
                 continue;
-            }
 
             if (!bestReachable.HasValue ||
                 configuration.MemoryMiB >
                 bestReachable.Value.MemoryMiB)
-            {
                 bestReachable =
                     configuration;
-            }
         }
 
-        if (bestReachable.HasValue)
-        {
-            return bestReachable.Value;
-        }
+        if (bestReachable.HasValue) return bestReachable.Value;
 
         /*
          * Nothing can reach the target.
@@ -1490,21 +1401,21 @@ public sealed class KdfSettingsOptimizer : IDisposable
          * Choose the configuration capable of producing the longest
          * runtime.
          */
-        Argon2Configuration strongest =
+        var strongest =
             configurations[0];
 
-        double strongestRuntime =
+        var strongestRuntime =
             strongest.OneIterationMilliseconds *
             MaximumArgon2Iterations;
 
-        for (int i = 1;
+        for (var i = 1;
              i < configurations.Count;
              i++)
         {
-            Argon2Configuration configuration =
+            var configuration =
                 configurations[i];
 
-            double maximumRuntime =
+            var maximumRuntime =
                 configuration.OneIterationMilliseconds *
                 MaximumArgon2Iterations;
 
@@ -1533,23 +1444,17 @@ public sealed class KdfSettingsOptimizer : IDisposable
                 currentMemoryMiB
             };
 
-        foreach (int value in MemoryCandidates)
-        {
+        foreach (var value in MemoryCandidates)
             if (value >= MinimumArgon2MemoryMiB &&
                 value <= safeMaximumMemoryMiB)
-            {
                 values.Add(value);
-            }
-        }
 
         if (safeMaximumMemoryMiB >
             currentMemoryMiB)
-        {
             values.Add(
                 safeMaximumMemoryMiB);
-        }
 
-        return values.ToArray();
+        return [.. values];
     }
 
     // =====================================================================
@@ -1558,31 +1463,29 @@ public sealed class KdfSettingsOptimizer : IDisposable
 
     private static int CalculateSafeMaximumMemoryMiB()
     {
-        long totalBytes =
+        var totalBytes =
             GetTotalPhysicalMemoryBytes();
 
         if (totalBytes <= 0)
-        {
             return RoundMemory(
                 Math.Min(
                     AbsoluteMaximumMemoryMiB,
                     MaximumArgon2MemoryMiB));
-        }
 
-        long totalMiB =
+        var totalMiB =
             totalBytes /
             (1024L * 1024L);
 
-        long fractionLimit =
+        var fractionLimit =
             (long)Math.Floor(
                 totalMiB *
                 MaximumPhysicalMemoryFraction);
 
-        long reservedLimit =
+        var reservedLimit =
             totalMiB -
             ReservedMemoryMiB;
 
-        long safe =
+        var safe =
             Math.Min(
                 fractionLimit,
                 reservedLimit);
@@ -1599,30 +1502,26 @@ public sealed class KdfSettingsOptimizer : IDisposable
 
         if (safe <
             MinimumArgon2MemoryMiB)
-        {
             throw new InvalidOperationException(
                 "The calculated safe Argon2 memory limit is below " +
                 "the configured minimum.");
-        }
 
         return RoundMemory(
             checked((int)safe));
     }
 
-    private static long GetTotalPhysicalMemoryBytes()
+    private static unsafe long GetTotalPhysicalMemoryBytes()
     {
         var status =
             new MEMORYSTATUSEX
             {
                 dwLength =
-                    (uint)Marshal.SizeOf<MEMORYSTATUSEX>()
+                    (uint)sizeof(MEMORYSTATUSEX)
             };
 
         if (!GlobalMemoryStatusEx(
                 ref status))
-        {
             return 0;
-        }
 
         return checked(
             (long)status.ullTotalPhys);
@@ -1633,13 +1532,11 @@ public sealed class KdfSettingsOptimizer : IDisposable
     {
         if (memoryMiB <=
             MinimumArgon2MemoryMiB)
-        {
             return MinimumArgon2MemoryMiB;
-        }
 
-        int rounded =
+        var rounded =
             checked(
-                (memoryMiB / 128) *
+                memoryMiB / 128 *
                 128);
 
         return Math.Clamp(
@@ -1661,22 +1558,16 @@ public sealed class KdfSettingsOptimizer : IDisposable
         int minimumIterations,
         int maximumIterations)
     {
-        if (measuredIterations <= 0)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(measuredIterations));
-        }
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(measuredIterations);
 
         if (!IsValidMeasurement(
                 measuredMilliseconds))
-        {
             return measuredIterations;
-        }
 
         ValidateTarget(
             targetMilliseconds);
 
-        double estimate =
+        var estimate =
             measuredIterations *
             (
                 targetMilliseconds /
@@ -1685,9 +1576,7 @@ public sealed class KdfSettingsOptimizer : IDisposable
 
         if (double.IsNaN(estimate) ||
             double.IsInfinity(estimate))
-        {
             return maximumIterations;
-        }
 
         return Math.Clamp(
             checked((int)Math.Ceiling(estimate)),
@@ -1700,9 +1589,7 @@ public sealed class KdfSettingsOptimizer : IDisposable
     {
         if (double.IsNaN(estimate) ||
             double.IsInfinity(estimate))
-        {
             return MaximumArgon2Iterations;
-        }
 
         return Math.Clamp(
             checked(
@@ -1723,19 +1610,15 @@ public sealed class KdfSettingsOptimizer : IDisposable
     {
         if (currentIterations >=
             MaximumArgon2Iterations)
-        {
             return MaximumArgon2Iterations;
-        }
 
         if (!IsValidMeasurement(
                 currentMilliseconds))
-        {
             return Math.Min(
                 MaximumArgon2Iterations,
                 currentIterations + 1);
-        }
 
-        double estimate =
+        var estimate =
             currentIterations *
             (
                 targetMilliseconds /
@@ -1744,11 +1627,9 @@ public sealed class KdfSettingsOptimizer : IDisposable
 
         if (double.IsNaN(estimate) ||
             double.IsInfinity(estimate))
-        {
             return MaximumArgon2Iterations;
-        }
 
-        int next =
+        var next =
             checked(
                 (int)Math.Ceiling(
                     estimate));
@@ -1771,18 +1652,14 @@ public sealed class KdfSettingsOptimizer : IDisposable
     {
         if (currentIterations <=
             MinimumArgon2Iterations)
-        {
             return MinimumArgon2Iterations;
-        }
 
-        int next =
+        var next =
             currentIterations / 2;
 
         if (next >= currentIterations)
-        {
             next =
                 currentIterations - 1;
-        }
 
         return Math.Max(
             MinimumArgon2Iterations,
@@ -1799,11 +1676,11 @@ public sealed class KdfSettingsOptimizer : IDisposable
             Argon2Candidate second,
             double targetMilliseconds)
     {
-        bool firstReaches =
+        var firstReaches =
             first.MeasuredMilliseconds >=
             targetMilliseconds;
 
-        bool secondReaches =
+        var secondReaches =
             second.MeasuredMilliseconds >=
             targetMilliseconds;
 
@@ -1812,30 +1689,26 @@ public sealed class KdfSettingsOptimizer : IDisposable
          */
         if (firstReaches !=
             secondReaches)
-        {
             return firstReaches
                 ? first
                 : second;
-        }
 
-        double firstDistance =
+        var firstDistance =
             Math.Abs(
                 first.MeasuredMilliseconds -
                 targetMilliseconds);
 
-        double secondDistance =
+        var secondDistance =
             Math.Abs(
                 second.MeasuredMilliseconds -
                 targetMilliseconds);
 
         if (firstDistance !=
             secondDistance)
-        {
             return firstDistance <=
                    secondDistance
                 ? first
                 : second;
-        }
 
         /*
          * Equal runtime distance:
@@ -1843,12 +1716,10 @@ public sealed class KdfSettingsOptimizer : IDisposable
          */
         if (first.MemoryMiB !=
             second.MemoryMiB)
-        {
             return first.MemoryMiB >
                    second.MemoryMiB
                 ? first
                 : second;
-        }
 
         /*
          * Equal memory:
@@ -1856,12 +1727,10 @@ public sealed class KdfSettingsOptimizer : IDisposable
          */
         if (first.Parallelism !=
             second.Parallelism)
-        {
             return first.Parallelism >
                    second.Parallelism
                 ? first
                 : second;
-        }
 
         return first;
     }
@@ -1872,27 +1741,23 @@ public sealed class KdfSettingsOptimizer : IDisposable
             Argon2Candidate upper,
             double targetMilliseconds)
     {
-        double lowerDistance =
+        var lowerDistance =
             Math.Abs(
                 lower.MeasuredMilliseconds -
                 targetMilliseconds);
 
-        double upperDistance =
+        var upperDistance =
             Math.Abs(
                 upper.MeasuredMilliseconds -
                 targetMilliseconds);
 
         if (lowerDistance <
             upperDistance)
-        {
             return lower;
-        }
 
         if (upperDistance <
             lowerDistance)
-        {
             return upper;
-        }
 
         /*
          * Equal distance:
@@ -1900,12 +1765,10 @@ public sealed class KdfSettingsOptimizer : IDisposable
          */
         if (upper.MemoryMiB !=
             lower.MemoryMiB)
-        {
             return upper.MemoryMiB >
                    lower.MemoryMiB
                 ? upper
                 : lower;
-        }
 
         /*
          * Equal memory:
@@ -1913,12 +1776,10 @@ public sealed class KdfSettingsOptimizer : IDisposable
          */
         if (upper.Parallelism !=
             lower.Parallelism)
-        {
             return upper.Parallelism >
                    lower.Parallelism
                 ? upper
                 : lower;
-        }
 
         return upper;
     }
@@ -1927,18 +1788,14 @@ public sealed class KdfSettingsOptimizer : IDisposable
         IReadOnlyList<Argon2Configuration> configurations,
         Argon2Configuration selected)
     {
-        for (int i = 0;
+        for (var i = 0;
              i < configurations.Count;
              i++)
-        {
             if (configurations[i].MemoryMiB ==
-                    selected.MemoryMiB &&
+                selected.MemoryMiB &&
                 configurations[i].Parallelism ==
-                    selected.Parallelism)
-            {
+                selected.Parallelism)
                 return i;
-            }
-        }
 
         return 0;
     }
@@ -1962,16 +1819,16 @@ public sealed class KdfSettingsOptimizer : IDisposable
             GC.Collect(
                 GC.MaxGeneration,
                 GCCollectionMode.Forced,
-                blocking: true,
-                compacting: true);
+                true,
+                true);
 
             GC.WaitForPendingFinalizers();
 
             GC.Collect(
                 GC.MaxGeneration,
                 GCCollectionMode.Forced,
-                blocking: true,
-                compacting: true);
+                true,
+                true);
         }
         catch
         {
@@ -1990,11 +1847,9 @@ public sealed class KdfSettingsOptimizer : IDisposable
         if (double.IsNaN(targetMilliseconds) ||
             double.IsInfinity(targetMilliseconds) ||
             targetMilliseconds <= 0)
-        {
             throw new ArgumentOutOfRangeException(
                 nameof(targetMilliseconds),
                 "Target milliseconds must be greater than zero.");
-        }
     }
 
     private void ThrowIfDisposed()
@@ -2004,22 +1859,13 @@ public sealed class KdfSettingsOptimizer : IDisposable
             this);
     }
 
-    public void Dispose()
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        CryptographicOperations.ZeroMemory(
-            _password);
-
-        CryptographicOperations.ZeroMemory(
-            _salt);
-
-        _disposed =
-            true;
-    }
+    [LibraryImport(
+        "kernel32.dll",
+        EntryPoint = "GlobalMemoryStatusEx",
+        SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GlobalMemoryStatusEx(
+        ref MEMORYSTATUSEX lpBuffer);
 
     // =====================================================================
     // Native memory information
@@ -2038,13 +1884,6 @@ public sealed class KdfSettingsOptimizer : IDisposable
         public ulong ullAvailVirtual;
         public ulong ullAvailExtendedVirtual;
     }
-
-    [DllImport(
-        "kernel32.dll",
-        SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GlobalMemoryStatusEx(
-        ref MEMORYSTATUSEX lpBuffer);
 
     // =====================================================================
     // Internal records

@@ -1,6 +1,4 @@
-﻿using System.Diagnostics;
-
-namespace Aegis.App.Settings;
+﻿namespace Aegis.App.Settings;
 
 public static class CurrentAegisSettings
 {

@@ -26,7 +26,7 @@
                 <DropShadowEffect
                     BlurRadius="18"
                     ShadowDepth="3"
-                    Opacity="0.35"/>
+                    Opacity="0.35" />
 
             </Border.Effect>
 
@@ -35,19 +35,19 @@
                 <Grid.RowDefinitions>
 
                     <!-- Logo -->
-                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto" />
 
                     <!-- Application name -->
-                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto" />
 
                     <!-- Subtitle -->
-                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto" />
 
                     <!-- Registration content -->
-                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto" />
 
                     <!-- Footer -->
-                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto" />
 
                 </Grid.RowDefinitions>
 
@@ -73,7 +73,7 @@
                     FontSize="25"
                     FontWeight="SemiBold"
                     Foreground="White"
-                    HorizontalAlignment="Center"/>
+                    HorizontalAlignment="Center" />
 
 
                 <!-- ================================================= -->
@@ -86,7 +86,7 @@
                     FontSize="12"
                     Foreground="#969696"
                     HorizontalAlignment="Center"
-                    Margin="0,2,0,28"/>
+                    Margin="0,2,0,28" />
 
 
                 <!-- ================================================= -->
@@ -99,31 +99,31 @@
                     <Grid.RowDefinitions>
 
                         <!-- Username label -->
-                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto" />
 
                         <!-- Username -->
-                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto" />
 
                         <!-- Password label -->
-                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto" />
 
                         <!-- Password -->
-                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto" />
 
                         <!-- Entropy -->
-                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto" />
 
                         <!-- Strength -->
-                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto" />
 
                         <!-- Confirm label -->
-                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto" />
 
                         <!-- Confirm -->
-                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto" />
 
                         <!-- Register -->
-                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto" />
 
                     </Grid.RowDefinitions>
 
@@ -138,7 +138,7 @@
                         FontSize="12"
                         FontWeight="SemiBold"
                         Foreground="#E5E5E5"
-                        Margin="0,0,0,6"/>
+                        Margin="0,0,0,6" />
 
                     <TextBox
                         Grid.Row="1"
@@ -149,7 +149,7 @@
                         Foreground="White"
                         BorderBrush="#4C4C4C"
                         BorderThickness="1"
-                        FontSize="14"/>
+                        FontSize="14" />
 
 
                     <!-- ================================================= -->
@@ -162,7 +162,7 @@
                         FontSize="12"
                         FontWeight="SemiBold"
                         Foreground="#E5E5E5"
-                        Margin="0,16,0,6"/>
+                        Margin="0,16,0,6" />
 
                     <PasswordBox
                         Grid.Row="3"
@@ -174,7 +174,7 @@
                         BorderBrush="#4C4C4C"
                         BorderThickness="1"
                         FontSize="14"
-                        PasswordChanged="PasswordBox_PasswordChanged"/>
+                        PasswordChanged="PasswordBox_PasswordChanged" />
 
 
                     <!-- ================================================= -->
@@ -187,7 +187,7 @@
                         Text="Entropy: 0 bits"
                         FontSize="11"
                         Foreground="#999999"
-                        Margin="0,7,0,4"/>
+                        Margin="0,7,0,4" />
 
 
                     <!-- ================================================= -->
@@ -204,7 +204,7 @@
                         Background="#333333"
                         Foreground="#5EA9FF"
                         BorderThickness="0"
-                        Margin="0,0,0,14"/>
+                        Margin="0,0,0,14" />
 
 
                     <!-- ================================================= -->
@@ -217,7 +217,7 @@
                         FontSize="12"
                         FontWeight="SemiBold"
                         Foreground="#E5E5E5"
-                        Margin="0,2,0,6"/>
+                        Margin="0,2,0,6" />
 
                     <PasswordBox
                         Grid.Row="7"
@@ -228,7 +228,7 @@
                         Foreground="White"
                         BorderBrush="#4C4C4C"
                         BorderThickness="1"
-                        FontSize="14"/>
+                        FontSize="14" />
 
 
                     <!-- ================================================= -->
@@ -244,7 +244,7 @@
                         FontSize="14"
                         FontWeight="SemiBold"
                         Style="{StaticResource AegisButton}"
-                        Click="RegisterButton_Click"/>
+                        Click="RegisterButton_Click" />
 
                 </Grid>
 
@@ -260,10 +260,10 @@
                     <Grid.ColumnDefinitions>
 
                         <ColumnDefinition
-                            Width="*"/>
+                            Width="*" />
 
                         <ColumnDefinition
-                            Width="Auto"/>
+                            Width="Auto" />
 
                     </Grid.ColumnDefinitions>
 
@@ -272,7 +272,7 @@
                         Text="Aegis Encryption Suite"
                         FontSize="10"
                         Foreground="#707070"
-                        VerticalAlignment="Center"/>
+                        VerticalAlignment="Center" />
 
 
                     <Border
@@ -285,7 +285,7 @@
                             Text="SECURE"
                             FontSize="9"
                             FontWeight="Bold"
-                            Foreground="White"/>
+                            Foreground="White" />
 
                     </Border>
 
@@ -298,23 +298,3 @@
     </Grid>
 
 </Page>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

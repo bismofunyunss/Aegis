@@ -1,27 +1,16 @@
-﻿using Aegis.Contracts;
-using System.Security;
+﻿using System.Security;
+using Aegis.Contracts;
 
-namespace Aegis.App.Crypto;
+namespace Aegis.App.Session;
 
 public sealed class ClientSession : IDisposable
 {
-    private SessionKey? _sessionKey;
-
-    private bool _disposed;
+    private readonly Lock _counterLock = new();
 
     private ulong _counter;
 
-    private readonly Lock _counterLock = new();
-
-    public string Username { get; }
-
-    public string? SessionId { get; private set; }
-
-    public DateTime CreatedUtc { get; }
-
-    public DateTime ExpiresUtc { get; }
-
-    public string ProtocolVersion { get; }
+    private bool _disposed;
+    private SessionKey? _sessionKey;
 
     public ClientSession(
         string username,
@@ -48,22 +37,16 @@ public sealed class ClientSession : IDisposable
 
         if (sessionKey.Length !=
             IpcProtocol.SessionKeySize)
-        {
             throw new SecurityException(
                 "Invalid session key.");
-        }
 
         if (expiresUtc <= createdUtc)
-        {
             throw new SecurityException(
                 "Invalid session lifetime.");
-        }
 
         if (expiresUtc <= DateTime.UtcNow)
-        {
             throw new SecurityException(
                 "Session has already expired.");
-        }
 
         Username =
             username;
@@ -97,6 +80,16 @@ public sealed class ClientSession : IDisposable
         }
     }
 
+    public string Username { get; }
+
+    public string? SessionId { get; private set; }
+
+    public DateTime CreatedUtc { get; }
+
+    public DateTime ExpiresUtc { get; }
+
+    public string ProtocolVersion { get; }
+
     public SessionKey SessionKey
     {
         get
@@ -111,6 +104,30 @@ public sealed class ClientSession : IDisposable
         }
     }
 
+    public void Dispose()
+    {
+        lock (_counterLock)
+        {
+            if (_disposed)
+                return;
+
+            _disposed = true;
+
+            _counter = 0;
+
+            var sessionKey =
+                _sessionKey;
+
+            _sessionKey = null;
+
+            SessionId = null;
+
+            sessionKey?.Dispose();
+        }
+
+        GC.SuppressFinalize(this);
+    }
+
     internal ulong NextCounter()
     {
         lock (_counterLock)
@@ -120,10 +137,8 @@ public sealed class ClientSession : IDisposable
                 this);
 
             if (_counter == ulong.MaxValue)
-            {
                 throw new SecurityException(
                     "IPC counter exhausted.");
-            }
 
             return ++_counter;
         }
@@ -142,51 +157,23 @@ public sealed class ClientSession : IDisposable
         }
     }
 
-    public void Dispose()
-    {
-        lock (_counterLock)
-        {
-            if (_disposed)
-                return;
-
-            _disposed = true;
-
-            _counter = 0;
-
-            SessionKey? sessionKey =
-                _sessionKey;
-
-            _sessionKey = null;
-
-            SessionId = null;
-
-            sessionKey?.Dispose();
-        }
-
-        GC.SuppressFinalize(this);
-    }
-
     private static void ValidateSessionId(
         string sessionId)
     {
         if (sessionId.Length != 32)
-        {
             throw new SecurityException(
                 "Invalid session.");
-        }
 
-        foreach (char c in sessionId)
+        foreach (var c in sessionId)
         {
-            bool hex =
+            var hex =
                 c is >= '0' and <= '9'
-                or >= 'A' and <= 'F'
-                or >= 'a' and <= 'f';
+                    or >= 'A' and <= 'F'
+                    or >= 'a' and <= 'f';
 
             if (!hex)
-            {
                 throw new SecurityException(
                     "Invalid session.");
-            }
         }
     }
 }

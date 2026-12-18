@@ -1,14 +1,12 @@
-﻿using Aegis.App.Ipc;
-using Aegis.Contracts;
-using Aegis.Contracts.IPC;
-using System;
-using System.IO;
+﻿using System.IO;
 using System.Security;
-using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Windows;
+using Aegis.App.Ipc;
+using Aegis.Contracts;
+using Aegis.Contracts.IPC;
 
-namespace Aegis.Client.Services;
+namespace Aegis.App.Services;
 
 public static class IpcErrorHandler
 {
@@ -62,112 +60,110 @@ public static class IpcErrorHandler
         Show(IpcErrorCode.InternalFailure);
     }
 
-    public static void Show(
+    private static void Show(
         IpcErrorCode errorCode)
     {
-        string message =
+        var message =
             IpcErrorMessages.Get(errorCode);
 
-        (
-            string title,
-            MessageBoxImage image) =
+        var (title, image) =
             errorCode switch
             {
                 IpcErrorCode.FileAlreadyEncrypted =>
-                    (
-                        "File Already Encrypted",
-                        MessageBoxImage.Information
-                    ),
+                (
+                    "File Already Encrypted",
+                    MessageBoxImage.Information
+                ),
 
                 IpcErrorCode.FileNotEncrypted =>
-                    (
-                        "File Not Encrypted",
-                        MessageBoxImage.Information
-                    ),
+                (
+                    "File Not Encrypted",
+                    MessageBoxImage.Information
+                ),
 
                 IpcErrorCode.FileNotFound =>
-                    (
-                        "File Not Found",
-                        MessageBoxImage.Error
-                    ),
+                (
+                    "File Not Found",
+                    MessageBoxImage.Error
+                ),
 
                 IpcErrorCode.InvalidFileFormat =>
-                    (
-                        "Invalid File Format",
-                        MessageBoxImage.Error
-                    ),
+                (
+                    "Invalid File Format",
+                    MessageBoxImage.Error
+                ),
 
                 IpcErrorCode.UnsupportedFileVersion =>
-                    (
-                        "Unsupported File Version",
-                        MessageBoxImage.Error
-                    ),
+                (
+                    "Unsupported File Version",
+                    MessageBoxImage.Error
+                ),
 
                 IpcErrorCode.FileIntegrityFailure =>
-                    (
-                        "File Integrity Check Failed",
-                        MessageBoxImage.Error
-                    ),
+                (
+                    "File Integrity Check Failed",
+                    MessageBoxImage.Error
+                ),
 
                 IpcErrorCode.SessionExpired =>
-                    (
-                        "Session Expired",
-                        MessageBoxImage.Warning
-                    ),
+                (
+                    "Session Expired",
+                    MessageBoxImage.Warning
+                ),
 
                 IpcErrorCode.Cancelled =>
-                    (
-                        "Operation Cancelled",
-                        MessageBoxImage.Information
-                    ),
+                (
+                    "Operation Cancelled",
+                    MessageBoxImage.Information
+                ),
 
                 IpcErrorCode.AuthenticationFailed =>
-                    (
-                        "Authentication Failed",
-                        MessageBoxImage.Error
-                    ),
+                (
+                    "Authentication Failed",
+                    MessageBoxImage.Error
+                ),
 
                 IpcErrorCode.AuthorizationFailed =>
-                    (
-                        "Authorization Failed",
-                        MessageBoxImage.Warning
-                    ),
+                (
+                    "Authorization Failed",
+                    MessageBoxImage.Warning
+                ),
 
                 IpcErrorCode.ValidationFailure =>
-                    (
-                        "Invalid Request",
-                        MessageBoxImage.Warning
-                    ),
+                (
+                    "Invalid Request",
+                    MessageBoxImage.Warning
+                ),
 
                 IpcErrorCode.SecurityFailure =>
-                    (
-                        "Security Error",
-                        MessageBoxImage.Error
-                    ),
+                (
+                    "Security Error",
+                    MessageBoxImage.Error
+                ),
 
                 IpcErrorCode.CryptographicFailure =>
-                    (
-                        "Cryptographic Error",
-                        MessageBoxImage.Error
-                    ),
+                (
+                    "Cryptographic Error",
+                    MessageBoxImage.Error
+                ),
 
                 IpcErrorCode.FileFailure =>
-                    (
-                        "File Error",
-                        MessageBoxImage.Error
-                    ),
+                (
+                    "File Error",
+                    MessageBoxImage.Error
+                ),
 
                 IpcErrorCode.InternalFailure =>
-                    (
-                        "Operation Failed",
-                        MessageBoxImage.Error
-                    ),
+                (
+                    "Operation Failed",
+                    MessageBoxImage.Error
+                ),
 
                 _ =>
-                    (
-                        "Operation Failed",
-                        MessageBoxImage.Error
-                    )
+                (
+                    "Operation Failed",
+                    MessageBoxImage.Error
+                )
             };
 
         MessageBox.Show(

@@ -1,10 +1,8 @@
-﻿using System.Diagnostics;
-using System.IO;
+﻿using System.IO;
 using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
-using Aegis.App.Crypto;
-using Aegis.App.Interfaces;
+using Aegis.App.Session;
 using Microsoft.Win32;
 
 namespace Aegis.App.Pages;
@@ -12,7 +10,7 @@ namespace Aegis.App.Pages;
 /// <summary>
 ///     Interaction logic for HashPage.xaml
 /// </summary>
-public partial class HashPage : Page, IWindowResizablePage
+public partial class HashPage : IWindowResizablePage
 {
     private string? _selectedFilePath;
 
@@ -43,22 +41,25 @@ public partial class HashPage : Page, IWindowResizablePage
         }
     }
 
-    public void FileDropZone_Drop(object sender, DragEventArgs e)
+    private void FileDropZone_Drop(object sender, DragEventArgs e)
     {
         if (!ClientSessionManager.IsAuthenticated)
             return;
 
         try
-        {
+        { 
             if (!e.Data.GetDataPresent(DataFormats.FileDrop))
                 return;
 
-            var files = (string[])e.Data.GetData(DataFormats.FileDrop);
+            var files = (string[]?)e.Data.GetData(DataFormats.FileDrop);
 
-            if (files.Length == 0)
+            if (files is { Length: 0 })
                 return;
+            
+            var file = files?[0];
 
-            var file = files[0];
+            if (file == null)
+                return;
 
             var info = new FileInfo(file);
 
@@ -90,10 +91,7 @@ public partial class HashPage : Page, IWindowResizablePage
 
     private void FileDropZone_DragOver(object sender, DragEventArgs e)
     {
-        if (e.Data.GetDataPresent(DataFormats.FileDrop))
-            e.Effects = DragDropEffects.Copy;
-        else
-            e.Effects = DragDropEffects.None;
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
 
         e.Handled = true;
     }
@@ -109,7 +107,7 @@ public partial class HashPage : Page, IWindowResizablePage
         if (HashAlgorithmComboBox.SelectedItem is not ComboBoxItem selectedItem)
             return;
 
-        string? algorithm = selectedItem.Content.ToString();
+        var algorithm = selectedItem.Content.ToString();
 
         try
         {

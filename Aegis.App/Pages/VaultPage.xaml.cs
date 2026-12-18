@@ -1,8 +1,8 @@
-﻿using Aegis.App.Crypto;
-using Aegis.App.Vault;
-using Aegis.App.Vault.VaultEntry;
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using Aegis.App.Session;
+using Aegis.App.Vault.VaultEntry;
 using VaultState = Aegis.App.Vault.VaultState;
 
 namespace Aegis.App.Pages;
@@ -50,8 +50,7 @@ public partial class VaultPage : Page
         object sender,
         RoutedEventArgs e)
     {
-        if (sender is Button button &&
-            button.DataContext is SecureVaultEntry entry)
+        if (sender is Button { DataContext: SecureVaultEntry entry })
         {
             VaultState.Items.Remove(
                 entry);
@@ -117,5 +116,25 @@ public partial class VaultPage : Page
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
         }
+    }
+
+    private void PasswordCell_PreviewMouseLeftButtonDown(
+        object sender,
+        MouseButtonEventArgs e)
+    {
+        if (sender is not DataGridCell cell)
+            return;
+
+        if (cell.IsEditing)
+            return;
+
+        DataGridVault.CurrentCell =
+            new DataGridCellInfo(cell.DataContext, cell.Column);
+
+        Keyboard.ClearFocus();
+
+        DataGridVault.BeginEdit();
+
+        e.Handled = true;
     }
 }

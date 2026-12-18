@@ -1,207 +1,195 @@
-﻿using Aegis.App.Vault.VaultEntry;
-using System;
-using System.Collections.Generic;
-using System.Security;
-using System.Text;
+﻿using System.Security;
 using System.Windows;
 
-namespace Aegis.App.Vault
+namespace Aegis.App.Vault;
+
+public sealed class VaultSessionManager : IDisposable
 {
-    public sealed class VaultSessionManager : IDisposable
+    private static VaultSessionManager? _instance;
+
+    private static readonly Lock Sync = new();
+
+    private readonly TimeSpan _timeout;
+    private bool _disposed;
+
+    private bool _locked;
+
+    private RamCryptoSession? _ramSession;
+
+    private Timer? _timer;
+
+    private VaultSessionManager(TimeSpan timeout)
     {
-        private static VaultSessionManager? _instance;
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero);
 
-        private static readonly object _sync = new();
+        _timeout = timeout;
+    }
 
-        private RamCryptoSession? _ramSession;
-
-        private Timer? _timer;
-
-        private readonly TimeSpan _timeout;
-
-        private bool _locked;
-        private bool _disposed;
-
-        private VaultSessionManager(TimeSpan timeout)
+    public static VaultSessionManager Current
+    {
+        get
         {
-            if (timeout <= TimeSpan.Zero)
+            lock (Sync)
             {
-                throw new ArgumentOutOfRangeException(
-                    nameof(timeout));
-            }
+                if (_instance is null ||
+                    _instance._locked ||
+                    _instance._disposed)
+                    throw new SecurityException(
+                        "Vault is locked.");
 
-            _timeout = timeout;
-        }
-
-        public static VaultSessionManager Current
-        {
-            get
-            {
-                lock (_sync)
-                {
-                    if (_instance is null ||
-                        _instance._locked ||
-                        _instance._disposed)
-                    {
-                        throw new SecurityException(
-                            "Vault is locked.");
-                    }
-
-                    return _instance;
-                }
+                return _instance;
             }
         }
+    }
 
-        public RamCryptoSession RamSession
+    public RamCryptoSession RamSession
+    {
+        get
         {
-            get
+            lock (Sync)
             {
-                lock (_sync)
-                {
-                    if (_locked ||
-                        _disposed ||
-                        _ramSession is null)
-                    {
-                        throw new SecurityException(
-                            "Vault is locked.");
-                    }
+                if (_locked ||
+                    _disposed ||
+                    _ramSession is null)
+                    throw new SecurityException(
+                        "Vault is locked.");
 
-                    return _ramSession;
-                }
+                return _ramSession;
             }
         }
+    }
 
-        public static void Unlock(
-            RamCryptoSession session,
-            TimeSpan timeout)
+
+    public void Dispose()
+    {
+        LockCore();
+
+        lock (Sync)
         {
-            ArgumentNullException.ThrowIfNull(session);
+            if (_disposed)
+                return;
 
-            VaultSessionManager? oldInstance;
+            _disposed = true;
 
-            lock (_sync)
-            {
-                oldInstance = _instance;
-
-                var manager =
-                    new VaultSessionManager(timeout)
-                    {
-                        _ramSession = session,
-                        _locked = false,
-                        _disposed = false
-                    };
-
-                _instance = manager;
-
-                manager.ResetTimer();
-            }
-
-            oldInstance?.Dispose();
-        }
-
-        public void Touch()
-        {
-            lock (_sync)
-            {
-                if (_locked || _disposed)
-                    return;
-
-                ResetTimer();
-            }
-        }
-
-        private void ResetTimer()
-        {
             _timer?.Dispose();
+            _timer = null;
 
-            _timer = new Timer(
-                TimerCallback,
-                null,
-                _timeout,
-                Timeout.InfiniteTimeSpan);
+            _ramSession?.Dispose();
+            _ramSession = null;
+
+            if (ReferenceEquals(_instance, this)) _instance = null;
         }
 
-        private void TimerCallback(object? state)
-        {
-            RequestLock();
-        }
+        GC.SuppressFinalize(this);
+    }
 
-        public void Lock()
-        {
-            RequestLock();
-        }
+    public static void Unlock(
+        RamCryptoSession session,
+        TimeSpan timeout)
+    {
+        ArgumentNullException.ThrowIfNull(session);
 
-        private void RequestLock()
+        VaultSessionManager? oldInstance;
+
+        lock (Sync)
         {
-            if (Application.Current?.Dispatcher is { } dispatcher)
-            {
-                if (dispatcher.CheckAccess())
+            oldInstance = _instance;
+
+            var manager =
+                new VaultSessionManager(timeout)
                 {
-                    LockCore();
-                }
-                else
-                {
-                    _ = dispatcher.InvokeAsync(LockCore);
-                }
-            }
-            else
-            {
+                    _ramSession = session,
+                    _locked = false,
+                    _disposed = false
+                };
+
+            _instance = manager;
+
+            manager.ResetTimer();
+        }
+
+        oldInstance?.Dispose();
+    }
+
+    public void Touch()
+    {
+        lock (Sync)
+        {
+            if (_locked || _disposed)
+                return;
+
+            ResetTimer();
+        }
+    }
+
+    private void ResetTimer()
+    {
+        _timer?.Dispose();
+
+        _timer = new Timer(
+            TimerCallback,
+            null,
+            _timeout,
+            Timeout.InfiniteTimeSpan);
+    }
+
+    private void TimerCallback(object? state)
+    {
+        RequestLock();
+    }
+
+    public void Lock()
+    {
+        RequestLock();
+    }
+
+    private void RequestLock()
+    {
+        if (Application.Current?.Dispatcher is { } dispatcher)
+        {
+            if (dispatcher.CheckAccess())
                 LockCore();
-            }
+            else
+                _ = dispatcher.InvokeAsync(LockCore);
         }
-
-        private void LockCore()
-        {
-            lock (_sync)
-            {
-                if (_locked || _disposed)
-                    return;
-
-                _locked = true;
-
-                _timer?.Dispose();
-                _timer = null;
-            }
-
-            // Clear UI-bound collection on UI thread.
-            foreach (SecureVaultEntry entry in VaultState.Items)
-            {
-                entry.Dispose();
-            }
-
-            VaultState.Items.Clear();
-
-            lock (_sync)
-            {
-                _ramSession?.Dispose();
-                _ramSession = null;
-            }
-        }
-
-        public void Dispose()
+        else
         {
             LockCore();
+        }
+    }
 
-            lock (_sync)
-            {
-                if (_disposed)
-                    return;
 
-                _disposed = true;
+    private void LockCore()
+    {
+        bool ownsCurrentSession;
 
-                _timer?.Dispose();
-                _timer = null;
+        lock (Sync)
+        {
+            if (_locked || _disposed)
+                return;
 
-                _ramSession?.Dispose();
-                _ramSession = null;
+            _locked = true;
 
-                if (ReferenceEquals(_instance, this))
-                {
-                    _instance = null;
-                }
-            }
+            _timer?.Dispose();
+            _timer = null;
 
-            GC.SuppressFinalize(this);
+            ownsCurrentSession =
+                ReferenceEquals(
+                    _instance,
+                    this);
+        }
+
+        if (ownsCurrentSession)
+        {
+            foreach (var entry in VaultState.Items) entry.Dispose();
+
+            VaultState.Items.Clear();
+        }
+
+        lock (Sync)
+        {
+            _ramSession?.Dispose();
+            _ramSession = null;
         }
     }
 }

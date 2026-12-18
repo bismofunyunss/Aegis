@@ -1,26 +1,23 @@
-﻿using Aegis.App.Core;
-using Aegis.App.Crypto;
-using Aegis.App.Ipc;
-using Aegis.Client.Services;
-using Aegis.Contracts;
-using Microsoft.Win32;
-using System.IO;
+﻿using System.IO;
 using System.Security;
 using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Aegis.App.Ipc;
+using Aegis.App.Services;
+using Aegis.App.Session;
+using Aegis.Contracts;
+using Microsoft.Win32;
 using Path = System.IO.Path;
 
 namespace Aegis.App.Pages;
 
 /// <summary>
-/// Interaction logic for FileEncryptionPage.xaml
+///     Interaction logic for FileEncryptionPage.xaml
 /// </summary>
-public partial class FileEncryptionPage :
-    Page,
-    IWindowResizablePage
+public partial class FileEncryptionPage : IWindowResizablePage
 {
     private string _baseStatusText =
         string.Empty;
@@ -29,15 +26,39 @@ public partial class FileEncryptionPage :
 
     private FileOperationResult? _currentResult;
 
+    private int _dotCount;
+
+    private FileOperationState _fileState =
+        FileOperationState.Idle;
+
+    private bool _isSaving;
+
+    private string _openedFileDisplayName =
+        string.Empty;
+
     private CancellationTokenSource? _operationCts;
 
-    private int _dotCount;
+    private FileOperationState _previousState =
+        FileOperationState.Idle;
 
 
     public FileEncryptionPage()
     {
         InitializeComponent();
+
+        UpdateStatusDisplay();
+        UpdateButtonsForState();
     }
+
+
+    // =========================================================
+    // BUTTON STATE
+    // =========================================================
+
+    private bool IsBusy =>
+        _isSaving ||
+        _fileState == FileOperationState.Encrypting ||
+        _fileState == FileOperationState.Decrypting;
 
 
     public double DesiredWidth =>
@@ -57,6 +78,9 @@ public partial class FileEncryptionPage :
         RoutedEventArgs e)
     {
         if (!ClientSessionManager.IsAuthenticated)
+            return;
+
+        if (IsBusy)
             return;
 
         try
@@ -80,52 +104,14 @@ public partial class FileEncryptionPage :
             if (dialog.ShowDialog() != true)
                 return;
 
-            var file =
-                dialog.FileName;
-
-            var info =
-                new FileInfo(
-                    file);
-
-            if (!info.Exists)
-                return;
-
-            if (info.Length == 0)
-            {
-                MessageBox.Show(
-                    "File is empty.",
-                    "Warning",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-
-                return;
-            }
-
-            FileVars.LoadedFile =
-                file;
-
-            FileVars.FileOpened =
-                true;
-
-            FileVars.FileSize =
-                info.Length;
-
-            FileVars.FileExtension =
-                info.Extension;
-
-            FileVars.IsEncrypted =
-                false;
-
-            FileVars.IsDecrypted =
-                false;
-
-            _currentResult =
-                null;
-
-            UpdateFileStatusLabel();
+            LoadSelectedFile(
+                dialog.FileName);
         }
         catch (Exception ex)
         {
+            SetErrorStatus(
+                "Unable to open file.");
+
             MessageBox.Show(
                 ex.Message,
                 "Error",
@@ -135,78 +121,106 @@ public partial class FileEncryptionPage :
     }
 
 
+    private void LoadSelectedFile(
+        string file)
+    {
+        if (string.IsNullOrWhiteSpace(file))
+            return;
+
+        var info =
+            new FileInfo(file);
+
+        if (!info.Exists)
+        {
+            MessageBox.Show(
+                "The selected file does not exist.",
+                "File Not Found",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+
+            return;
+        }
+
+        if (info.Length == 0)
+        {
+            MessageBox.Show(
+                "File is empty.",
+                "Warning",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+
+            return;
+        }
+
+        FileVars.LoadedFile =
+            file;
+
+        FileVars.FileOpened =
+            true;
+
+        FileVars.FileExtension =
+            info.Extension;
+
+        FileVars.IsEncrypted =
+            false;
+
+        FileVars.IsDecrypted =
+            false;
+
+        _openedFileDisplayName =
+            Path.GetFileName(file);
+
+        _currentResult =
+            null;
+
+        ProgressBar.Value =
+            0;
+
+        ProgressPanel.Visibility =
+            Visibility.Collapsed;
+
+        _fileState =
+            FileOperationState.FileLoaded;
+
+        UpdateStatusDisplay();
+        UpdateButtonsForState();
+    }
+
+
     // =========================================================
     // DRAG / DROP
     // =========================================================
 
-    public void FileDropZone_Drop(
+    private void FileDropZone_Drop(
         object sender,
         DragEventArgs e)
     {
         if (!ClientSessionManager.IsAuthenticated)
             return;
 
+        if (IsBusy)
+            return;
+
         try
         {
             if (!e.Data.GetDataPresent(
                     DataFormats.FileDrop))
-            {
-                return;
-            }
-
-            var files =
-                (string[])e.Data.GetData(
-                    DataFormats.FileDrop);
-
-            if (files.Length == 0)
                 return;
 
-            var file =
-                files[0];
 
-            var info =
-                new FileInfo(
-                    file);
-
-            if (!info.Exists)
+            if (e.Data.GetData(
+                    DataFormats.FileDrop) is not string[] files ||
+                files.Length == 0)
                 return;
 
-            if (info.Length == 0)
-            {
-                MessageBox.Show(
-                    "File is empty.",
-                    "Warning",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-
-                return;
-            }
-
-            FileVars.LoadedFile =
-                file;
-
-            FileVars.FileOpened =
-                true;
-
-            FileVars.FileSize =
-                info.Length;
-
-            FileVars.FileExtension =
-                info.Extension;
-
-            FileVars.IsEncrypted =
-                false;
-
-            FileVars.IsDecrypted =
-                false;
-
-            _currentResult =
-                null;
-
-            UpdateFileStatusLabel();
+            LoadSelectedFile(
+                files[0]);
         }
         catch (Exception ex)
         {
+            SetErrorStatus(
+                "Unable to open file.");
+
             MessageBox.Show(
                 ex.Message,
                 "Error",
@@ -220,17 +234,16 @@ public partial class FileEncryptionPage :
         object sender,
         DragEventArgs e)
     {
-        if (e.Data.GetDataPresent(
-                DataFormats.FileDrop))
-        {
-            e.Effects =
-                DragDropEffects.Copy;
-        }
-        else
-        {
+        if (IsBusy)
             e.Effects =
                 DragDropEffects.None;
-        }
+        else if (e.Data.GetDataPresent(
+                     DataFormats.FileDrop))
+            e.Effects =
+                DragDropEffects.Copy;
+        else
+            e.Effects =
+                DragDropEffects.None;
 
         e.Handled =
             true;
@@ -242,10 +255,13 @@ public partial class FileEncryptionPage :
     // =========================================================
 
     private async void EncryptFileButton_Click(
-       object sender,
-       RoutedEventArgs e)
+        object sender,
+        RoutedEventArgs e)
     {
         if (!ClientSessionManager.IsAuthenticated)
+            return;
+
+        if (IsBusy)
             return;
 
         try
@@ -254,87 +270,59 @@ public partial class FileEncryptionPage :
         }
         catch (OperationCanceledException)
         {
-            StopCryptoStatus();
-
-            StatusDot.Fill = Brushes.Orange;
-            StatusLbl.Text = "Encryption cancelled.";
-
-            FileStatusLbl.Text =
-                "Encryption was cancelled.";
-
-            FileStatusLbl.Foreground =
-                Brushes.Orange;
+            SetNeutralStatus(
+                "Encryption cancelled.");
         }
         catch (IpcException ex)
         {
-            StopCryptoStatus();
-
-            StatusDot.Fill = Brushes.Red;
-            StatusLbl.Text = "Encryption failed.";
-
-            FileVars.IsEncrypted = false;
+            SetErrorStatus(
+                "Encryption failed.");
 
             IpcErrorHandler.Show(ex);
         }
         catch (CryptographicException ex)
         {
-            StopCryptoStatus();
-
-            StatusDot.Fill = Brushes.Red;
-            StatusLbl.Text = "Encryption failed.";
-
-            FileVars.IsEncrypted = false;
+            SetErrorStatus(
+                "Encryption failed.");
 
             IpcErrorHandler.Show(ex);
         }
         catch (SecurityException ex)
         {
-            StopCryptoStatus();
-
-            StatusDot.Fill = Brushes.Red;
-            StatusLbl.Text = "Security error.";
+            SetErrorStatus(
+                "Security error.");
 
             IpcErrorHandler.Show(ex);
         }
         catch (Exception ex)
         {
-            StopCryptoStatus();
+            SetErrorStatus(
+                "Encryption failed.");
 
-            StatusDot.Fill = Brushes.Red;
-            StatusLbl.Text = "Encryption failed.";
-
-            FileVars.IsEncrypted = false;
-
-            IpcErrorHandler.Show(ex);
+            MessageBox.Show(
+                ex.Message,
+                "Encryption Failed",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
         }
     }
 
 
     private async Task EncryptFileAsync()
     {
-        if (string.IsNullOrWhiteSpace(
-                FileVars.LoadedFile))
-        {
-            throw new InvalidOperationException(
-                "No file has been selected.");
-        }
+        ValidateWorkingFile();
 
-        if (!File.Exists(
-                FileVars.LoadedFile))
-        {
-            throw new FileNotFoundException(
-                "The selected file no longer exists.",
-                FileVars.LoadedFile);
-        }
+        _previousState =
+            _fileState;
 
-        ToggleButtons(
-            false);
+        _fileState =
+            FileOperationState.Encrypting;
+
+        UpdateStatusDisplay();
+        UpdateButtonsForState();
 
         CancelOperationButton.IsEnabled =
             true;
-
-        StatusDot.Fill =
-            Brushes.LimeGreen;
 
         StartCryptoStatus(
             "Encrypting");
@@ -351,58 +339,54 @@ public partial class FileEncryptionPage :
                     .EncryptFileAsync(
                         FileVars.LoadedFile,
                         null,
-                        _operationCts.Token);
-
-            if (result != null)
-            {
-                if (string.IsNullOrWhiteSpace(
-                        result.OutputPath))
-                {
-                    throw new CryptographicException(
-                        "Encryption did not produce an output file.");
-                }
-
-                if (!File.Exists(
-                        result.OutputPath))
-                {
-                    throw new FileNotFoundException(
-                        "Encrypted output file was not created.",
-                        result.OutputPath);
-                }
-
-                _currentResult =
-                    result;
-
-                FileVars.IsEncrypted =
-                    true;
-
-                FileVars.IsDecrypted =
-                    false;
-
-                ProgressBar.Value =
-                    100;
-
-                ProgressPanel.Visibility =
-                    Visibility.Visible;
-
-                StatusLbl.Text =
-                    "File encrypted successfully.";
-
-                StatusLbl.Foreground =
-                    Brushes.LimeGreen;
-
-                MessageBox.Show(
-                    "File encrypted successfully.\n\n" +
-                    "Click Save to export it.",
-                    "Success",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Information);
-            }
-            else
-            {
-                throw new CryptographicException(
+                        _operationCts.Token) ?? throw new CryptographicException(
                     "Encryption returned no result.");
-            }
+
+            ValidateOutputFile(
+                result.OutputPath,
+                "Encrypted output file was not created.");
+
+            // Advance the working file to the encrypted output.
+            SetWorkingFile(
+                result.OutputPath);
+
+            _currentResult =
+                result;
+
+            FileVars.IsEncrypted =
+                true;
+
+            FileVars.IsDecrypted =
+                false;
+
+            StopCryptoStatus();
+
+            _fileState =
+                FileOperationState.Encrypted;
+
+            ProgressBar.Value =
+                100;
+
+            ProgressPanel.Visibility =
+                Visibility.Visible;
+
+            UpdateStatusDisplay();
+
+            MessageBox.Show(
+                "File encrypted successfully.\n\n" +
+                "You can now decrypt this file or save it.",
+                "Success",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        catch
+        {
+            _fileState =
+                _previousState;
+
+            UpdateStatusDisplay();
+
+            throw;
         }
         finally
         {
@@ -410,9 +394,6 @@ public partial class FileEncryptionPage :
 
             CancelOperationButton.IsEnabled =
                 false;
-
-            ToggleButtons(
-                true);
 
             _operationCts?.Dispose();
 
@@ -428,8 +409,7 @@ public partial class FileEncryptionPage :
                     Visibility.Collapsed;
             }
 
-            StatusDot.Fill =
-                Brushes.DeepSkyBlue;
+            UpdateButtonsForState();
         }
     }
 
@@ -445,31 +425,22 @@ public partial class FileEncryptionPage :
         if (!ClientSessionManager.IsAuthenticated)
             return;
 
+        if (IsBusy)
+            return;
+
         try
         {
             await DecryptFileAsync();
         }
         catch (OperationCanceledException)
         {
-            StatusDot.Fill =
-                Brushes.Orange;
-
-            StatusLbl.Text =
-                "Decryption cancelled.";
-
-            FileStatusLbl.Text =
-                "Decryption was cancelled.";
-
-            FileStatusLbl.Foreground =
-                Brushes.Orange;
+            SetNeutralStatus(
+                "Decryption cancelled.");
         }
         catch (CryptographicException ex)
         {
-            StatusDot.Fill =
-                Brushes.Red;
-
-            StatusLbl.Text =
-                "Decryption failed.";
+            SetErrorStatus(
+                "Decryption failed.");
 
             MessageBox.Show(
                 ex.Message,
@@ -479,25 +450,19 @@ public partial class FileEncryptionPage :
         }
         catch (SecurityException ex)
         {
-            StatusDot.Fill =
-                Brushes.Red;
-
-            StatusLbl.Text =
-                "Security error.";
+            SetErrorStatus(
+                "Security error.");
 
             MessageBox.Show(
                 ex.Message,
-                "Decryption Failed",
+                "Security Error",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
         }
         catch (Exception ex)
         {
-            StatusDot.Fill =
-                Brushes.Red;
-
-            StatusLbl.Text =
-                "Decryption failed.";
+            SetErrorStatus(
+                "Decryption failed.");
 
             MessageBox.Show(
                 ex.Message,
@@ -510,72 +475,19 @@ public partial class FileEncryptionPage :
 
     private async Task DecryptFileAsync()
     {
-        // =====================================================
-        // VALIDATE SELECTED FILE
-        // =====================================================
+        ValidateWorkingFile();
 
-        if (!FileVars.FileOpened)
-        {
-            MessageBox.Show(
-                "Please select a file first.",
-                "No File Selected",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+        _previousState =
+            _fileState;
 
-            return;
-        }
+        _fileState =
+            FileOperationState.Decrypting;
 
-        if (string.IsNullOrWhiteSpace(
-                FileVars.LoadedFile))
-        {
-            MessageBox.Show(
-                "The selected file path is invalid.",
-                "Invalid File",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-
-            return;
-        }
-
-        if (!File.Exists(
-                FileVars.LoadedFile))
-        {
-            MessageBox.Show(
-                "The selected file no longer exists.",
-                "File Not Found",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-
-            return;
-        }
-
-        var fileInfo =
-            new FileInfo(
-                FileVars.LoadedFile);
-
-        if (fileInfo.Length <= 0)
-        {
-            MessageBox.Show(
-                "The selected file is empty.",
-                "Invalid File",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-
-            return;
-        }
-
-        // =====================================================
-        // BEGIN DECRYPTION
-        // =====================================================
-
-        ToggleButtons(
-            false);
+        UpdateStatusDisplay();
+        UpdateButtonsForState();
 
         CancelOperationButton.IsEnabled =
             true;
-
-        StatusDot.Fill =
-            Brushes.LimeGreen;
 
         StartCryptoStatus(
             "Decrypting");
@@ -584,9 +496,6 @@ public partial class FileEncryptionPage :
 
         _operationCts =
             new CancellationTokenSource();
-
-        _currentResult =
-            null;
 
         try
         {
@@ -601,74 +510,59 @@ public partial class FileEncryptionPage :
                     .DecryptFileAsync(
                         FileVars.LoadedFile,
                         cancellationToken:
-                            _operationCts.Token);
-
-            if (result != null)
-            {
-                if (string.IsNullOrWhiteSpace(
-                        result.OutputPath))
-                {
-                    throw new CryptographicException(
-                        "The decryption service returned an invalid output path.");
-                }
-
-                if (!File.Exists(
-                        result.OutputPath))
-                {
-                    throw new FileNotFoundException(
-                        "The decrypted output file could not be found.",
-                        result.OutputPath);
-                }
-
-                var outputInfo =
-                    new FileInfo(
-                        result.OutputPath);
-
-                if (outputInfo.Length <= 0)
-                {
-                    throw new InvalidDataException(
-                        "The decrypted output file is empty.");
-                }
-
-                _currentResult =
-                    result;
-
-                FileVars.IsEncrypted =
-                    false;
-
-                FileVars.IsDecrypted =
-                    true;
-
-                FileVars.OriginalExtension =
-                    result.SuggestedExtension;
-
-                ProgressBar.Value =
-                    100;
-
-                StatusDot.Fill =
-                    Brushes.LimeGreen;
-
-                StatusLbl.Text =
-                    "Decryption complete.";
-
-                FileStatusLbl.Text =
-                    "File decrypted successfully.";
-
-                FileStatusLbl.Foreground =
-                    Brushes.LimeGreen;
-
-                MessageBox.Show(
-                    "File decrypted successfully.\n\n" +
-                    "Click Save to export it.",
-                    "Decryption Complete",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Information);
-            }
-            else
-            {
-                throw new CryptographicException(
+                        _operationCts.Token) ?? throw new CryptographicException(
                     "The decryption service returned no result.");
-            }
+
+            ValidateOutputFile(
+                result.OutputPath,
+                "The decrypted output file could not be found.");
+
+            var outputInfo =
+                new FileInfo(
+                    result.OutputPath);
+
+            if (outputInfo.Length <= 0)
+                throw new InvalidDataException(
+                    "The decrypted output file is empty.");
+
+            // Advance the working file to the decrypted output.
+            SetWorkingFile(
+                result.OutputPath);
+
+            _currentResult =
+                result;
+
+            FileVars.IsEncrypted =
+                false;
+
+            FileVars.IsDecrypted =
+                true;
+
+            _fileState =
+                FileOperationState.Decrypted;
+
+            StopCryptoStatus();
+
+            ProgressBar.Value =
+                100;
+
+            UpdateStatusDisplay();
+
+            MessageBox.Show(
+                "File decrypted successfully.\n\n" +
+                "You can now encrypt this file or save it.",
+                "Success",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        catch
+        {
+            _fileState =
+                _previousState;
+
+            UpdateStatusDisplay();
+
+            throw;
         }
         finally
         {
@@ -676,9 +570,6 @@ public partial class FileEncryptionPage :
 
             CancelOperationButton.IsEnabled =
                 false;
-
-            ToggleButtons(
-                true);
 
             _operationCts?.Dispose();
 
@@ -694,9 +585,68 @@ public partial class FileEncryptionPage :
                     Visibility.Collapsed;
             }
 
-            StatusDot.Fill =
-                Brushes.DeepSkyBlue;
+            UpdateButtonsForState();
         }
+    }
+
+
+    // =========================================================
+    // FILE VALIDATION
+    // =========================================================
+
+    private static void ValidateWorkingFile()
+    {
+        if (!FileVars.FileOpened ||
+            string.IsNullOrWhiteSpace(
+                FileVars.LoadedFile))
+            throw new InvalidOperationException(
+                "Please select a file first.");
+
+        if (!File.Exists(
+                FileVars.LoadedFile))
+            throw new FileNotFoundException(
+                "The selected file no longer exists.",
+                FileVars.LoadedFile);
+
+        var info =
+            new FileInfo(
+                FileVars.LoadedFile);
+
+        if (info.Length <= 0)
+            throw new InvalidDataException(
+                "The selected file is empty.");
+    }
+
+
+    private static void ValidateOutputFile(
+        string? outputPath,
+        string errorMessage)
+    {
+        if (string.IsNullOrWhiteSpace(outputPath))
+            throw new CryptographicException(
+                errorMessage);
+
+        if (!File.Exists(outputPath))
+            throw new FileNotFoundException(
+                errorMessage,
+                outputPath);
+    }
+
+
+    private static void SetWorkingFile(
+        string outputPath)
+    {
+        var info =
+            new FileInfo(outputPath);
+
+        FileVars.LoadedFile =
+            outputPath;
+
+        FileVars.FileOpened =
+            true;
+
+        FileVars.FileExtension =
+            info.Extension;
     }
 
 
@@ -732,12 +682,18 @@ public partial class FileEncryptionPage :
         if (!ClientSessionManager.IsAuthenticated)
             return;
 
+        if (IsBusy)
+            return;
+
         try
         {
             await SaveFileAsync();
         }
         catch (Exception ex)
         {
+            SetErrorStatus(
+                "Save failed.");
+
             MessageBox.Show(
                 ex.Message,
                 "Save Failed",
@@ -750,32 +706,29 @@ public partial class FileEncryptionPage :
     private async Task SaveFileAsync()
     {
         if (_currentResult == null)
-        {
             throw new InvalidOperationException(
-                "There is no encrypted or decrypted file to save.");
-        }
+                "There is no encrypted or decrypted output to save.");
 
         if (string.IsNullOrWhiteSpace(
                 _currentResult.OutputPath))
-        {
             throw new InvalidOperationException(
                 "The temporary output path is invalid.");
-        }
 
         if (!File.Exists(
                 _currentResult.OutputPath))
-        {
             throw new FileNotFoundException(
                 "The temporary output file no longer exists.",
                 _currentResult.OutputPath);
-        }
 
         var defaultName =
             string.IsNullOrWhiteSpace(
-                FileVars.LoadedFile)
+                _openedFileDisplayName)
                 ? "output"
                 : Path.GetFileNameWithoutExtension(
-                    FileVars.LoadedFile);
+                    _openedFileDisplayName);
+
+        var suggestedExtension =
+            _currentResult.SuggestedExtension;
 
         var dialog =
             new SaveFileDialog
@@ -790,11 +743,11 @@ public partial class FileEncryptionPage :
                     true,
 
                 DefaultExt =
-                    _currentResult.SuggestedExtension,
+                    suggestedExtension,
 
                 FileName =
                     defaultName +
-                    _currentResult.SuggestedExtension
+                    suggestedExtension
             };
 
         if (dialog.ShowDialog() != true)
@@ -802,43 +755,44 @@ public partial class FileEncryptionPage :
 
         if (string.IsNullOrWhiteSpace(
                 dialog.FileName))
-        {
             return;
-        }
 
-        ToggleButtons(
-            false);
+        _isSaving =
+            true;
+
+        UpdateButtonsForState();
 
         try
         {
-            await using var input =
-                new FileStream(
-                    _currentResult.OutputPath,
-                    FileMode.Open,
-                    FileAccess.Read,
-                    FileShare.Read,
-                    1024 * 1024,
-                    FileOptions.SequentialScan);
+            // Both streams must be disposed before clearing the
+            // working-file state.
+            await using (var input =
+                         new FileStream(
+                             _currentResult.OutputPath,
+                             FileMode.Open,
+                             FileAccess.Read,
+                             FileShare.Read,
+                             1024 * 1024,
+                             FileOptions.Asynchronous |
+                             FileOptions.SequentialScan))
+            {
+                await using var output =
+                    new FileStream(
+                        dialog.FileName,
+                        FileMode.Create,
+                        FileAccess.Write,
+                        FileShare.None,
+                        1024 * 1024,
+                        FileOptions.Asynchronous |
+                        FileOptions.SequentialScan);
+                await input.CopyToAsync(
+                    output);
 
-            await using var output =
-                new FileStream(
-                    dialog.FileName,
-                    FileMode.Create,
-                    FileAccess.Write,
-                    FileShare.None,
-                    1024 * 1024,
-                    FileOptions.SequentialScan);
+                await output.FlushAsync();
+            }
 
-            await input.CopyToAsync(
-                output);
-
-            await output.FlushAsync();
-
-            FileStatusLbl.Text =
-                "File saved successfully.";
-
-            FileStatusLbl.Foreground =
-                Brushes.LimeGreen;
+            // Saving succeeded. Release the working-file state.
+            ClearWorkingFileState();
 
             MessageBox.Show(
                 "The file has been saved successfully.",
@@ -848,30 +802,234 @@ public partial class FileEncryptionPage :
         }
         finally
         {
-            ToggleButtons(
-                true);
+            _isSaving =
+                false;
+
+            UpdateButtonsForState();
         }
     }
 
 
     // =========================================================
-    // BUTTON STATE
+    // CLEAR WORKING FILE
     // =========================================================
 
-    private void ToggleButtons(
-        bool enabled)
+    private void ClearWorkingFileState()
     {
-        OpenFileButton.IsEnabled =
-            enabled;
+        _currentResult =
+            null;
 
-        EncryptFileButton.IsEnabled =
-            enabled;
+        FileVars.LoadedFile =
+            string.Empty;
 
-        DecryptFileButton.IsEnabled =
-            enabled;
+        FileVars.FileOpened =
+            false;
 
-        SaveFileButton.IsEnabled =
-            enabled;
+        FileVars.FileExtension =
+            string.Empty;
+
+        FileVars.IsEncrypted =
+            false;
+
+        FileVars.IsDecrypted =
+            false;
+
+        _openedFileDisplayName =
+            string.Empty;
+
+        ProgressBar.Value =
+            0;
+
+        ProgressPanel.Visibility =
+            Visibility.Collapsed;
+
+        _fileState =
+            FileOperationState.Idle;
+
+        UpdateStatusDisplay();
+        UpdateButtonsForState();
+    }
+
+
+    private void UpdateButtonsForState()
+    {
+        if (IsBusy)
+        {
+            OpenFileButton.IsEnabled =
+                false;
+
+            EncryptFileButton.IsEnabled =
+                false;
+
+            DecryptFileButton.IsEnabled =
+                false;
+
+            SaveFileButton.IsEnabled =
+                false;
+
+            return;
+        }
+
+        CancelOperationButton.IsEnabled =
+            false;
+
+        switch (_fileState)
+        {
+            case FileOperationState.Idle:
+
+                // Option B: all buttons remain enabled after saving.
+                OpenFileButton.IsEnabled =
+                    true;
+
+                EncryptFileButton.IsEnabled =
+                    true;
+
+                DecryptFileButton.IsEnabled =
+                    true;
+
+                SaveFileButton.IsEnabled =
+                    true;
+
+                StopCryptoStatus();
+
+                break;
+
+            case FileOperationState.FileLoaded:
+
+                OpenFileButton.IsEnabled =
+                    true;
+
+                EncryptFileButton.IsEnabled =
+                    true;
+
+                DecryptFileButton.IsEnabled =
+                    true;
+
+                SaveFileButton.IsEnabled =
+                    false;
+
+                break;
+
+            case FileOperationState.Encrypted:
+
+                OpenFileButton.IsEnabled =
+                    true;
+
+                EncryptFileButton.IsEnabled =
+                    false;
+
+                DecryptFileButton.IsEnabled =
+                    true;
+
+                SaveFileButton.IsEnabled =
+                    true;
+
+                StopCryptoStatus();
+
+                break;
+
+            case FileOperationState.Decrypted:
+
+                OpenFileButton.IsEnabled =
+                    true;
+
+                EncryptFileButton.IsEnabled =
+                    true;
+
+                DecryptFileButton.IsEnabled =
+                    false;
+
+                SaveFileButton.IsEnabled =
+                    true;
+
+                StopCryptoStatus();
+
+                break;
+        }
+    }
+
+
+    // =========================================================
+    // STATUS DISPLAY
+    // =========================================================
+
+
+    private void UpdateStatusDisplay()
+    {
+        var successful =
+            _fileState is FileOperationState.Encrypted or FileOperationState.Decrypted;
+
+        var idle =
+            _fileState == FileOperationState.Idle;
+
+        StatusDot.Fill =
+            idle
+                ? Brushes.DeepSkyBlue
+                : successful
+                    ? Brushes.LimeGreen
+                    : Brushes.DeepSkyBlue;
+
+        StatusLbl.Text =
+            _fileState switch
+            {
+                FileOperationState.Idle =>
+                    "Idle",
+
+                FileOperationState.FileLoaded =>
+                    "File loaded",
+
+                FileOperationState.Encrypting =>
+                    "Encrypting...",
+
+                FileOperationState.Encrypted =>
+                    "File encrypted successfully.",
+
+                FileOperationState.Decrypting =>
+                    "Decrypting...",
+
+                FileOperationState.Decrypted =>
+                    "File decrypted successfully.",
+
+                _ =>
+                    "Idle"
+            };
+
+        UpdateFileStatusLabel();
+    }
+
+
+    private void SetErrorStatus(
+        string message)
+    {
+        StopCryptoStatus();
+
+        StatusLbl.Text =
+            message;
+
+        StatusDot.Fill =
+            Brushes.Red;
+
+        UpdateFileStatusLabel();
+        UpdateButtonsForState();
+    }
+
+
+    private void SetNeutralStatus(
+        string message)
+    {
+        StopCryptoStatus();
+
+        StatusLbl.Text =
+            message;
+
+        StatusLbl.Foreground =
+            Brushes.Gray;
+
+        StatusDot.Fill =
+            Brushes.DeepSkyBlue;
+
+        UpdateFileStatusLabel();
+        UpdateButtonsForState();
     }
 
 
@@ -881,7 +1039,12 @@ public partial class FileEncryptionPage :
 
     private void UpdateFileStatusLabel()
     {
-        if (!FileVars.FileOpened)
+        FileStatusLbl.Foreground =
+            Brushes.Gray;
+
+        if (!FileVars.FileOpened ||
+            string.IsNullOrWhiteSpace(
+                _openedFileDisplayName))
         {
             FileStatusLbl.Text =
                 "No file selected";
@@ -889,47 +1052,8 @@ public partial class FileEncryptionPage :
             return;
         }
 
-        var fileName =
-            Path.GetFileName(
-                FileVars.LoadedFile);
-
-        var fileSize =
-            FormatFileSize(
-                FileVars.FileSize);
-
         FileStatusLbl.Text =
-            $"Opened file: {fileName}, Size: {fileSize}";
-    }
-
-
-    private static string FormatFileSize(
-        long bytes)
-    {
-        string[] sizes =
-        [
-            "B",
-            "KB",
-            "MB",
-            "GB",
-            "TB"
-        ];
-
-        double len =
-            bytes;
-
-        var order =
-            0;
-
-        while (len >= 1024 &&
-               order < sizes.Length - 1)
-        {
-            order++;
-
-            len /= 1024;
-        }
-
-        return
-            $"{len:0.##} {sizes[order]}";
+            _openedFileDisplayName;
     }
 
 
@@ -950,8 +1074,7 @@ public partial class FileEncryptionPage :
             new DispatcherTimer
             {
                 Interval =
-                    TimeSpan.FromMilliseconds(
-                        500)
+                    TimeSpan.FromMilliseconds(500)
             };
 
         _cryptoStatusTimer.Tick -=
@@ -986,8 +1109,17 @@ public partial class FileEncryptionPage :
                 '.',
                 _dotCount);
     }
-}
 
+    private enum FileOperationState
+    {
+        Idle,
+        FileLoaded,
+        Encrypting,
+        Encrypted,
+        Decrypting,
+        Decrypted
+    }
+}
 
 // =============================================================
 // FILE STATE
@@ -1006,8 +1138,4 @@ internal static class FileVars
     internal static bool IsDecrypted;
 
     internal static bool FileOpened { get; set; }
-
-    internal static long FileSize { get; set; }
-
-    internal static string? OriginalExtension { get; set; }
 }

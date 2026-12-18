@@ -1,19 +1,20 @@
 ﻿using System.Security;
 using System.Security.Cryptography;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
-using Aegis.App.Crypto;
-using Aegis.App.Ipc;
+using System.Windows.Media;
+using Aegis.App.Core;
 
 namespace Aegis.App.Verification;
 
-internal partial class TotpLoginWindow : Window
+internal partial class TotpLoginWindow
 {
-    private readonly string _username;
     private readonly string _authenticationId;
+    private readonly string _username;
+    private bool _completed;
 
     private bool _isVerifying;
-    private bool _completed;
 
     public TotpLoginWindow(
         string username,
@@ -71,15 +72,15 @@ internal partial class TotpLoginWindow : Window
 
     private void CodeTextBox_TextChanged(
         object sender,
-        System.Windows.Controls.TextChangedEventArgs e)
+        TextChangedEventArgs e)
     {
-        string text =
+        var text =
             CodeTextBox.Text;
 
         if (string.IsNullOrEmpty(text))
             return;
 
-        string digits =
+        var digits =
             ExtractDigits(text);
 
         if (!string.Equals(
@@ -87,7 +88,7 @@ internal partial class TotpLoginWindow : Window
                 digits,
                 StringComparison.Ordinal))
         {
-            int caret =
+            var caret =
                 Math.Min(
                     CodeTextBox.CaretIndex,
                     digits.Length);
@@ -103,9 +104,7 @@ internal partial class TotpLoginWindow : Window
 
         if (digits.Length == 6 &&
             !_isVerifying)
-        {
             ConfirmButton.Focus();
-        }
     }
 
 
@@ -119,19 +118,14 @@ internal partial class TotpLoginWindow : Window
 
             if (!_isVerifying &&
                 CodeTextBox.Text.Length == 6)
-            {
                 _ = VerifyAsync();
-            }
         }
 
         else if (e.Key == Key.Escape)
         {
             e.Handled = true;
 
-            if (!_isVerifying)
-            {
-                CancelLogin();
-            }
+            if (!_isVerifying) CancelLogin();
         }
     }
 
@@ -144,7 +138,14 @@ internal partial class TotpLoginWindow : Window
         object sender,
         RoutedEventArgs e)
     {
-        await VerifyAsync();
+        try
+        {
+            await VerifyAsync();
+        }
+        catch
+        {
+            // Ignore
+        }
     }
 
 
@@ -153,7 +154,7 @@ internal partial class TotpLoginWindow : Window
         if (_isVerifying)
             return;
 
-        string code =
+        var code =
             CodeTextBox.Text.Trim();
 
         if (code.Length != 6 ||
@@ -174,12 +175,11 @@ internal partial class TotpLoginWindow : Window
 
         try
         {
-            bool success =
-                await AppServices.Core
-                    .ConfirmLoginTotpAsync(
+            var success =
+                await VaultClientService.ConfirmLoginTotpAsync(
                     _username,
-                        _authenticationId,
-                        code);
+                    _authenticationId,
+                    code);
 
             if (!success)
             {
@@ -303,8 +303,8 @@ internal partial class TotpLoginWindow : Window
 
         StatusText.Foreground =
             informational
-                ? System.Windows.Media.Brushes.LightGray
-                : System.Windows.Media.Brushes.LightGray;
+                ? Brushes.LightGray
+                : Brushes.LightGray;
 
         StatusBorder.Visibility =
             Visibility.Visible;
@@ -321,11 +321,9 @@ internal partial class TotpLoginWindow : Window
         if (string.IsNullOrEmpty(value))
             return false;
 
-        foreach (char c in value)
-        {
-            if (c < '0' || c > '9')
+        foreach (var c in value)
+            if (c is < '0' or > '9')
                 return false;
-        }
 
         return true;
     }
@@ -340,18 +338,13 @@ internal partial class TotpLoginWindow : Window
         Span<char> buffer =
             stackalloc char[value.Length];
 
-        int count = 0;
+        var count = 0;
 
-        foreach (char c in value)
-        {
-            if (c >= '0' && c <= '9')
-            {
+        foreach (var c in value)
+            if (c is >= '0' and <= '9')
                 buffer[count++] = c;
-            }
-        }
 
         return new string(
             buffer[..count]);
     }
 }
-

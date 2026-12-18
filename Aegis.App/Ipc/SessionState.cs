@@ -1,8 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-
-namespace Aegis.App.Ipc;
+﻿namespace Aegis.App.Ipc;
 
 internal sealed class SessionState
 {

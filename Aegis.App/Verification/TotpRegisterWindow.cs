@@ -1,18 +1,19 @@
 ﻿using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Security;
 using System.Windows;
 using System.Windows.Media.Imaging;
-using Aegis.App.Ipc;
+using Aegis.App.Core;
 using Aegis.Contracts;
 using QRCoder;
 
 namespace Aegis.App.Verification;
 
-public partial class TotpRegisterWindow : Window
+public partial class TotpRegisterWindow
 {
-    private readonly string _username;
     private readonly TotpEnrollment _enrollment;
+    private readonly string _username;
 
     public TotpRegisterWindow(
         string username,
@@ -35,19 +36,15 @@ public partial class TotpRegisterWindow : Window
 
         if (string.IsNullOrWhiteSpace(
                 _enrollment.EnrollmentId))
-        {
             throw new ArgumentException(
                 "TOTP enrollment ID is required.",
                 nameof(enrollment));
-        }
 
         if (string.IsNullOrWhiteSpace(
                 _enrollment.Uri))
-        {
             throw new ArgumentException(
                 "TOTP enrollment URI is required.",
                 nameof(enrollment));
-        }
 
         GenerateQrCode(
             _enrollment.Uri);
@@ -84,10 +81,10 @@ public partial class TotpRegisterWindow : Window
             StatusText.Visibility =
                 Visibility.Visible;
 
-            await Core.VaultClientService.ConfirmTotpEnrollmentAsync(
+            await VaultClientService.ConfirmTotpEnrollmentAsync(
                 _username,
-                    _enrollment.EnrollmentId,
-                    code);
+                _enrollment.EnrollmentId,
+                code);
 
             DialogResult = true;
             Close();
@@ -113,10 +110,7 @@ public partial class TotpRegisterWindow : Window
         }
         finally
         {
-            if (IsVisible)
-            {
-                ConfirmButton.IsEnabled = true;
-            }
+            if (IsVisible) ConfirmButton.IsEnabled = true;
         }
     }
 
@@ -134,7 +128,7 @@ public partial class TotpRegisterWindow : Window
         using var qr =
             new QRCode(data);
 
-        using Bitmap bmp =
+        using var bmp =
             qr.GetGraphic(20);
 
         QRCodeImage.Source =
@@ -152,7 +146,7 @@ public partial class TotpRegisterWindow : Window
 
         bitmap.Save(
             ms,
-            System.Drawing.Imaging.ImageFormat.Png);
+            ImageFormat.Png);
 
         ms.Position = 0;
 
@@ -173,6 +167,4 @@ public partial class TotpRegisterWindow : Window
 
         return image;
     }
-
-
 }

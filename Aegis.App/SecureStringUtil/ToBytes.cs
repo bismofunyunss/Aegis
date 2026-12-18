@@ -1,45 +1,80 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Security;
 using System.Security.Cryptography;
 using System.Text;
-using System.Threading.Tasks;
 
-namespace Aegis.App.SecureStringUtil
+namespace Aegis.App.SecureStringUtil;
+
+internal static class ToBytes
 {
-    internal class ToBytes
+    public static unsafe byte[] ToUtf8Bytes(
+        SecureString secureString)
     {
-        public static byte[] ToUtf8Bytes(SecureString secureString)
+        ArgumentNullException.ThrowIfNull(
+            secureString);
+
+        if (secureString.Length == 0)
+            return [];
+
+        IntPtr ptr = IntPtr.Zero;
+
+        byte[]? result = null;
+
+        try
         {
-            if (secureString == null)
-                throw new ArgumentNullException(nameof(secureString));
+            ptr =
+                Marshal.SecureStringToGlobalAllocUnicode(
+                    secureString);
 
-            IntPtr ptr = IntPtr.Zero;
-            try
+            var chars =
+                new ReadOnlySpan<char>(
+                    (void*)ptr,
+                    secureString.Length);
+
+            var byteCount =
+                Encoding.UTF8.GetByteCount(
+                    chars);
+
+            result =
+                GC.AllocateUninitializedArray<byte>(
+                    byteCount);
+
+            var written =
+                Encoding.UTF8.GetBytes(
+                    chars,
+                    result);
+
+            if (written != byteCount)
+                throw new CryptographicException(
+                    "Password conversion failed.");
+
+            return result;
+        }
+        catch
+        {
+            if (result != null)
             {
-                // Convert SecureString → unmanaged Unicode
-                ptr = Marshal.SecureStringToGlobalAllocUnicode(secureString);
-
-                // Copy chars into managed string briefly
-                var str = Marshal.PtrToStringUni(ptr)
-                          ?? throw new InvalidOperationException();
-
-                // Convert to UTF-8 bytes
-                return System.Text.Encoding.UTF8.GetBytes(str);
+                CryptographicOperations.ZeroMemory(
+                    result);
             }
-            finally
+
+            throw;
+        }
+        finally
+        {
+            if (ptr != IntPtr.Zero)
             {
-                if (ptr != IntPtr.Zero)
-                    Marshal.ZeroFreeGlobalAllocUnicode(ptr);
+                Marshal.ZeroFreeGlobalAllocUnicode(
+                    ptr);
             }
         }
+    }
 
-        public static void ZeroBytes(byte[] buffer)
-        {
-            if (buffer == null) return;
-            CryptographicOperations.ZeroMemory(buffer);
-        }
+    public static void ZeroBytes(byte[]? buffer)
+    {
+        if (buffer == null)
+            return;
+
+        CryptographicOperations.ZeroMemory(buffer);
     }
 }

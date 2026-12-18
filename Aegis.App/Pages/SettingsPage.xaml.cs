@@ -1,11 +1,7 @@
-﻿using System.Diagnostics;
-using System.Security;
-using System.Security.Cryptography;
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
-using Aegis.App;
-using Aegis.App.Crypto;
-using Aegis.App.Ipc;
+using Aegis.App.KdfOptimizer;
+using Aegis.App.Session;
 using Aegis.App.Settings;
 
 namespace Aegis.App.Pages;
@@ -30,13 +26,13 @@ public partial class SettingsPage : Page
     private readonly KdfSettingsOptimizer _kdfOptimizer =
         new();
 
-    private AegisSettings? _settings;
+    private bool _isLoading;
 
     private CancellationTokenSource? _optimizationCancellation;
 
-    private bool _isLoading;
-
     private bool _optimizationRunning;
+
+    private AegisSettings? _settings;
 
 
     public SettingsPage()
@@ -96,36 +92,34 @@ public partial class SettingsPage : Page
     private void LoadSettings()
     {
         if (_settings == null)
-        {
             throw new InvalidOperationException(
                 "Aegis settings have not been loaded.");
-        }
 
         _isLoading = true;
 
         try
         {
-            int pbkdf2Iterations =
+            var pbkdf2Iterations =
                 Math.Max(
                     MinimumPbkdf2Iterations,
                     _settings.Pbkdf2Iterations);
 
-            int argon2Iterations =
+            var argon2Iterations =
                 Math.Max(
                     MinimumArgon2Iterations,
                     _settings.Argon2Iterations);
 
-            int argon2Memory =
+            var argon2Memory =
                 Math.Max(
                     MinimumArgon2MemoryMiB,
                     _settings.Argon2MemoryMiB);
 
-            int argon2Parallelism =
+            var argon2Parallelism =
                 Math.Max(
                     MinimumArgon2Parallelism,
                     _settings.Argon2Parallelism);
 
-            int targetMilliseconds =
+            var targetMilliseconds =
                 _settings.KdfTargetMilliseconds;
 
             if (targetMilliseconds <= 0)
@@ -141,17 +135,17 @@ public partial class SettingsPage : Page
             // Normalize runtime settings.
             // -------------------------------------------------
 
-            bool settingsChanged =
+            var settingsChanged =
                 pbkdf2Iterations !=
-                    _settings.Pbkdf2Iterations ||
+                _settings.Pbkdf2Iterations ||
                 argon2Iterations !=
-                    _settings.Argon2Iterations ||
+                _settings.Argon2Iterations ||
                 argon2Memory !=
-                    _settings.Argon2MemoryMiB ||
+                _settings.Argon2MemoryMiB ||
                 argon2Parallelism !=
-                    _settings.Argon2Parallelism ||
+                _settings.Argon2Parallelism ||
                 targetMilliseconds !=
-                    _settings.KdfTargetMilliseconds;
+                _settings.KdfTargetMilliseconds;
 
             if (settingsChanged)
             {
@@ -213,10 +207,8 @@ public partial class SettingsPage : Page
             return;
 
         if (_settings == null)
-        {
             throw new InvalidOperationException(
                 "Aegis settings are not loaded.");
-        }
 
         // -----------------------------------------------------
         // There is intentionally no local settings file.
@@ -248,9 +240,7 @@ public partial class SettingsPage : Page
         if (_isLoading ||
             Pbkdf2IterationsUpDown.Value == null ||
             _settings == null)
-        {
             return;
-        }
 
         _settings.Pbkdf2Iterations =
             Math.Max(
@@ -272,9 +262,7 @@ public partial class SettingsPage : Page
         if (_isLoading ||
             Argon2IterationsUpDown.Value == null ||
             _settings == null)
-        {
             return;
-        }
 
         _settings.Argon2Iterations =
             Math.Max(
@@ -296,9 +284,7 @@ public partial class SettingsPage : Page
         if (_isLoading ||
             Argon2MemoryUpDown.Value == null ||
             _settings == null)
-        {
             return;
-        }
 
         _settings.Argon2MemoryMiB =
             Math.Max(
@@ -320,9 +306,7 @@ public partial class SettingsPage : Page
         if (_isLoading ||
             Argon2ParallelismUpDown.Value == null ||
             _settings == null)
-        {
             return;
-        }
 
         _settings.Argon2Parallelism =
             Math.Max(
@@ -343,9 +327,7 @@ public partial class SettingsPage : Page
     {
         if (_isLoading ||
             _settings == null)
-        {
             return;
-        }
 
         _settings.Fips =
             UseFipsModeCheckBox.IsChecked == true;
@@ -361,7 +343,7 @@ public partial class SettingsPage : Page
         if (_settings == null)
             return;
 
-        bool fips =
+        var fips =
             _settings.Fips;
 
         // -----------------------------------------------------
@@ -407,9 +389,7 @@ public partial class SettingsPage : Page
         if (_isLoading ||
             KdfTargetMillisecondsUpDown.Value == null ||
             _settings == null)
-        {
             return;
-        }
 
         _settings.KdfTargetMilliseconds =
             KdfTargetMillisecondsUpDown.Value.Value;
@@ -421,20 +401,16 @@ public partial class SettingsPage : Page
     private double GetKdfTargetMilliseconds()
     {
         if (KdfTargetMillisecondsUpDown.Value == null)
-        {
             throw new InvalidOperationException(
                 "KDF target time is not configured.");
-        }
 
         double targetMilliseconds =
             KdfTargetMillisecondsUpDown.Value.Value;
 
         if (targetMilliseconds <= 0)
-        {
             throw new ArgumentOutOfRangeException(
                 nameof(targetMilliseconds),
                 "KDF target time must be greater than zero.");
-        }
 
         return targetMilliseconds;
     }
@@ -483,16 +459,14 @@ public partial class SettingsPage : Page
         if (_optimizationRunning ||
             _settings == null ||
             _settings.Fips)
-        {
             return;
-        }
 
         CancelOptimization();
 
         _optimizationCancellation =
             new CancellationTokenSource();
 
-        CancellationToken cancellationToken =
+        var cancellationToken =
             _optimizationCancellation.Token;
 
         _optimizationRunning =
@@ -503,14 +477,14 @@ public partial class SettingsPage : Page
 
         try
         {
-            double targetMilliseconds =
+            var targetMilliseconds =
                 GetKdfTargetMilliseconds();
 
             Argon2OptimizationStatusText.Text =
                 $"Benchmarking Argon2id for a target of " +
                 $"{targetMilliseconds:N0} ms...";
 
-            Argon2OptimizationResult result =
+            var result =
                 await _kdfOptimizer.OptimizeArgon2Async(
                     targetMilliseconds,
                     _settings.Argon2Iterations,
@@ -566,10 +540,11 @@ public partial class SettingsPage : Page
                 $"{result.MeasuredMilliseconds:N0} ms.";
 
             MessageBox.Show($"Optimized: " +
-                $"{_settings.Argon2MemoryMiB:N0} MiB, " +
-                $"{_settings.Argon2Iterations:N0} iterations, " +
-                $"{_settings.Argon2Parallelism} lanes, " +
-                $"{result.MeasuredMilliseconds:N0} ms.", "Settings optimized.", MessageBoxButton.OK, MessageBoxImage.Information,
+                            $"{_settings.Argon2MemoryMiB:N0} MiB, " +
+                            $"{_settings.Argon2Iterations:N0} iterations, " +
+                            $"{_settings.Argon2Parallelism} lanes, " +
+                            $"{result.MeasuredMilliseconds:N0} ms.", "Settings optimized.", MessageBoxButton.OK,
+                MessageBoxImage.Information,
                 MessageBoxResult.OK);
         }
         catch (OperationCanceledException)
@@ -619,16 +594,14 @@ public partial class SettingsPage : Page
     {
         if (_optimizationRunning ||
             _settings == null)
-        {
             return;
-        }
 
         CancelOptimization();
 
         _optimizationCancellation =
             new CancellationTokenSource();
 
-        CancellationToken cancellationToken =
+        var cancellationToken =
             _optimizationCancellation.Token;
 
         _optimizationRunning =
@@ -639,14 +612,14 @@ public partial class SettingsPage : Page
 
         try
         {
-            double targetMilliseconds =
+            var targetMilliseconds =
                 GetKdfTargetMilliseconds();
 
             Pbkdf2OptimizationStatusText.Text =
                 $"Benchmarking PBKDF2-SHA256 for a target of " +
                 $"{targetMilliseconds:N0} ms...";
 
-            Pbkdf2OptimizationResult result =
+            var result =
                 await _kdfOptimizer.OptimizePbkdf2Async(
                     targetMilliseconds,
                     MinimumPbkdf2Iterations,
@@ -730,16 +703,14 @@ public partial class SettingsPage : Page
         if (_optimizationRunning ||
             _isLoading ||
             _settings == null)
-        {
             return;
-        }
 
         CancelOptimization();
 
         _optimizationCancellation =
             new CancellationTokenSource();
 
-        CancellationToken cancellationToken =
+        var cancellationToken =
             _optimizationCancellation.Token;
 
         _optimizationRunning =
@@ -750,7 +721,7 @@ public partial class SettingsPage : Page
 
         try
         {
-            double targetMilliseconds =
+            var targetMilliseconds =
                 GetKdfTargetMilliseconds();
 
             // =================================================
@@ -771,7 +742,7 @@ public partial class SettingsPage : Page
                 Argon2OptimizationStatusText.Text =
                     "FIPS mode: Argon2id is not used.";
 
-                Pbkdf2OptimizationResult pbkdf2Result =
+                var pbkdf2Result =
                     await _kdfOptimizer.OptimizePbkdf2Async(
                         targetMilliseconds,
                         MinimumPbkdf2Iterations,
@@ -833,7 +804,7 @@ public partial class SettingsPage : Page
             Argon2OptimizationStatusText.Text =
                 "Waiting for PBKDF2-SHA256 optimization...";
 
-            Pbkdf2OptimizationResult pbkdf2 =
+            var pbkdf2 =
                 await _kdfOptimizer.OptimizePbkdf2Async(
                     targetMilliseconds,
                     MinimumPbkdf2Iterations,
@@ -874,7 +845,7 @@ public partial class SettingsPage : Page
                 $"Benchmarking Argon2id " +
                 $"({targetMilliseconds:N0} ms target)...";
 
-            Argon2OptimizationResult argon2 =
+            var argon2 =
                 await _kdfOptimizer.OptimizeArgon2Async(
                     targetMilliseconds,
                     _settings.Argon2Iterations,
@@ -1010,7 +981,7 @@ public partial class SettingsPage : Page
     private void SetOptimizationButtonsEnabled(
         bool enabled)
     {
-        bool fips =
+        var fips =
             _settings?.Fips == true;
 
         OptimizePbkdf2Button.IsEnabled =
@@ -1055,7 +1026,7 @@ public partial class SettingsPage : Page
     private void SetSettingsControlsEnabled(
         bool enabled)
     {
-        bool fips =
+        var fips =
             _settings?.Fips == true;
 
         Pbkdf2IterationsUpDown.IsEnabled =

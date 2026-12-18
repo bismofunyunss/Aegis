@@ -1,13 +1,6 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+﻿namespace Aegis.App.PcrUtils;
 
-namespace Aegis.App.PcrUtils
+internal abstract class PcrSelection
 {
-    internal class PcrSelection
-    {
-        public static uint[] Pcrs = new uint[] { 0, 2, 4, 7, 11 };
-    }
+    public static readonly uint[] Pcrs = [0, 2, 4, 7, 11];
 }

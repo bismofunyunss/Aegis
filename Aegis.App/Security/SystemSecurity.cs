@@ -1,13 +1,47 @@
-﻿using Microsoft.Win32;
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Management;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using Microsoft.Win32;
 
-namespace Aegis.App.Core;
+namespace Aegis.App.Security;
 
-public static class SystemSecurity
+public static partial class SystemSecurity
 {
+    // =========================================================
+    // ENUMS
+    // =========================================================
+
+    public enum SecurityFeatureState
+    {
+        Unknown,
+
+        NotSupported,
+
+        NotPresent,
+
+        Disabled,
+
+        Configured,
+
+        Running
+    }
+
+
+    public enum WindowsEdition
+    {
+        Unknown,
+
+        Home,
+
+        Pro,
+
+        Enterprise,
+
+        Education,
+
+        Server
+    }
     // =========================================================
     // WMI / CIM
     // =========================================================
@@ -17,12 +51,6 @@ public static class SystemSecurity
 
     private const string DeviceGuardClass =
         "Win32_DeviceGuard";
-
-    private const string TpmNamespace =
-        @"root\CIMV2\Security\MicrosoftTpm";
-
-    private const string TpmClass =
-        "Win32_Tpm";
 
 
     // =========================================================
@@ -91,25 +119,8 @@ public static class SystemSecurity
         0x00000002;
 
 
-    [StructLayout(
-        LayoutKind.Sequential)]
-    private struct TPM_DEVICE_INFO
-    {
-        public uint StructVersion;
-
-        public uint TpmVersion;
-
-        public uint TpmInterfaceType;
-
-        public uint TpmImpRevision;
-    }
-
-
-    [DllImport(
-        "tbs.dll",
-        ExactSpelling = true,
-        CallingConvention = CallingConvention.Winapi)]
-    private static extern uint Tbsi_GetDeviceInfo(
+    [LibraryImport("tbs.dll", EntryPoint = "Tbsi_GetDeviceInfo", SetLastError = true)]
+    private static partial uint Tbsi_GetDeviceInfo(
         uint size,
         out TPM_DEVICE_INFO info);
 
@@ -120,58 +131,58 @@ public static class SystemSecurity
 
     public static SecurityStatus GetStatus()
     {
-        List<string> detectionErrors = new();
+        List<string> detectionErrors = [];
 
-        WindowsEditionInfo edition =
+        var edition =
             GetWindowsEdition(detectionErrors);
 
-        DeviceGuardSnapshot deviceGuard =
+        var deviceGuard =
             GetDeviceGuardSnapshot(detectionErrors);
 
-        SecurityFeatureState secureBoot =
+        var secureBoot =
             GetSecureBootState(detectionErrors);
 
-        SecurityFeatureState tpm =
+        var tpm =
             GetTpm20State(detectionErrors);
 
-        SecurityFeatureState kernelDma =
+        var kernelDma =
             GetKernelDmaProtectionState(
                 deviceGuard,
                 detectionErrors);
 
-        bool isAdministrator =
+        var isAdministrator =
             IsAdministrator(detectionErrors);
 
-        bool vbsConfigured =
+        var vbsConfigured =
             IsRegistryEnabled(
                 RegistryHive.LocalMachine,
                 DeviceGuardRegistryPath,
                 "EnableVirtualizationBasedSecurity",
                 detectionErrors);
 
-        bool hvciConfigured =
+        var hvciConfigured =
             IsRegistryEnabled(
                 RegistryHive.LocalMachine,
                 HvciRegistryPath,
                 "Enabled",
                 detectionErrors);
 
-        int? lsaCfgFlags =
+        var lsaCfgFlags =
             GetDwordValue(
                 RegistryHive.LocalMachine,
                 LsaRegistryPath,
                 "LsaCfgFlags",
                 detectionErrors);
 
-        bool credentialGuardConfigured =
+        var credentialGuardConfigured =
             deviceGuard.CredentialGuardConfigured ||
             (lsaCfgFlags.HasValue &&
              lsaCfgFlags.Value != 0);
 
-        bool credentialGuardSupported =
+        var credentialGuardSupported =
             edition.CredentialGuardSupported;
 
-        bool rebootRequired =
+        var rebootRequired =
             DetermineRebootRequired(
                 vbsConfigured,
                 deviceGuard.VbsRunning,
@@ -181,7 +192,7 @@ public static class SystemSecurity
                 deviceGuard.CredentialGuardRunning,
                 credentialGuardSupported);
 
-        SecurityStatus status =
+        var status =
             new SecurityStatus
             {
                 IsAdministrator =
@@ -250,13 +261,11 @@ public static class SystemSecurity
     public static void EnableRecommendedFeatures()
     {
         if (!IsAdministrator())
-        {
             throw new UnauthorizedAccessException(
                 "Administrator privileges are required to modify Windows security settings.");
-        }
 
 
-        SecurityStatus status =
+        var status =
             GetStatus();
 
 
@@ -279,10 +288,7 @@ public static class SystemSecurity
         // Do NOT attempt to enable Credential Guard on an
         // unsupported Windows edition.
         //
-        if (status.CredentialGuardSupported)
-        {
-            EnableCredentialGuard();
-        }
+        if (status.CredentialGuardSupported) EnableCredentialGuard();
     }
 
 
@@ -292,7 +298,7 @@ public static class SystemSecurity
 
     private static void EnableVbs()
     {
-        using RegistryKey key =
+        using var key =
             Registry.LocalMachine.CreateSubKey(
                 DeviceGuardRegistryPath)
             ?? throw new InvalidOperationException(
@@ -325,7 +331,7 @@ public static class SystemSecurity
 
     private static void EnableHvci()
     {
-        using RegistryKey key =
+        using var key =
             Registry.LocalMachine.CreateSubKey(
                 HvciRegistryPath)
             ?? throw new InvalidOperationException(
@@ -346,26 +352,22 @@ public static class SystemSecurity
     public static void EnableCredentialGuard()
     {
         if (!IsAdministrator())
-        {
             throw new UnauthorizedAccessException(
                 "Administrator privileges are required to enable Credential Guard.");
-        }
 
 
-        WindowsEditionInfo edition =
+        var edition =
             GetWindowsEdition(
-                new List<string>());
+                []);
 
 
         if (!edition.CredentialGuardSupported)
-        {
             throw new PlatformNotSupportedException(
                 $"Credential Guard is not supported/licensed on " +
                 $"{edition.EditionName}.");
-        }
 
 
-        using RegistryKey key =
+        using var key =
             Registry.LocalMachine.CreateSubKey(
                 LsaRegistryPath)
             ?? throw new InvalidOperationException(
@@ -402,19 +404,13 @@ public static class SystemSecurity
         //
         // VBS configured but not running.
         //
-        if (vbsConfigured && !vbsRunning)
-        {
-            return true;
-        }
+        if (vbsConfigured && !vbsRunning) return true;
 
 
         //
         // HVCI configured but not running.
         //
-        if (hvciConfigured && !hvciRunning)
-        {
-            return true;
-        }
+        if (hvciConfigured && !hvciRunning) return true;
 
 
         //
@@ -424,9 +420,7 @@ public static class SystemSecurity
         if (credentialGuardSupported &&
             credentialGuardConfigured &&
             !credentialGuardRunning)
-        {
             return true;
-        }
 
 
         //
@@ -451,69 +445,70 @@ public static class SystemSecurity
     {
         try
         {
-            using ManagementObjectSearcher searcher =
+            using var searcher =
                 new ManagementObjectSearcher(
                     DeviceGuardNamespace,
                     $"SELECT * FROM {DeviceGuardClass}");
 
 
-            using ManagementObjectCollection results =
+            using var results =
                 searcher.Get();
 
 
-            foreach (ManagementObject obj in results)
+            foreach (var o in results)
             {
-                int vbsStatus =
+                var obj = (ManagementObject)o;
+                var vbsStatus =
                     GetInt32(
                         obj["VirtualizationBasedSecurityStatus"]);
 
 
-                int codeIntegrityStatus =
+                var codeIntegrityStatus =
                     GetInt32(
                         obj["CodeIntegrityPolicyEnforcementStatus"]);
 
 
-                int userModeCodeIntegrityStatus =
+                var userModeCodeIntegrityStatus =
                     GetInt32(
                         obj["UsermodeCodeIntegrityPolicyEnforcementStatus"]);
 
 
-                int[] configuredServices =
+                var configuredServices =
                     GetIntArray(
                         obj["SecurityServicesConfigured"]);
 
 
-                int[] runningServices =
+                var runningServices =
                     GetIntArray(
                         obj["SecurityServicesRunning"]);
 
 
-                int[] availableSecurityProperties =
+                var availableSecurityProperties =
                     GetIntArray(
                         obj["AvailableSecurityProperties"]);
 
 
-                int[] requiredSecurityProperties =
+                var requiredSecurityProperties =
                     GetIntArray(
                         obj["RequiredSecurityProperties"]);
 
 
-                bool credentialGuardConfigured =
+                var credentialGuardConfigured =
                     configuredServices.Contains(
                         CredentialGuardServiceId);
 
 
-                bool credentialGuardRunning =
+                var credentialGuardRunning =
                     runningServices.Contains(
                         CredentialGuardServiceId);
 
 
-                bool hvciConfigured =
+                var hvciConfigured =
                     configuredServices.Contains(
                         HvciServiceId);
 
 
-                bool hvciRunning =
+                var hvciRunning =
                     runningServices.Contains(
                         HvciServiceId);
 
@@ -641,26 +636,20 @@ public static class SystemSecurity
     {
         try
         {
-            using RegistryKey? key =
+            using var key =
                 Registry.LocalMachine.OpenSubKey(
                     @"SYSTEM\CurrentControlSet\Control\SecureBoot\State");
 
 
-            if (key == null)
-            {
-                return SecurityFeatureState.Unknown;
-            }
+            if (key == null) return SecurityFeatureState.Unknown;
 
 
-            object? value =
+            var value =
                 key.GetValue(
                     "UEFISecureBootEnabled");
 
 
-            if (value == null)
-            {
-                return SecurityFeatureState.Unknown;
-            }
+            if (value == null) return SecurityFeatureState.Unknown;
 
 
             return Convert.ToInt32(value) == 1
@@ -683,18 +672,15 @@ public static class SystemSecurity
     // GET TPM 2.0 STATE
     // =========================================================
 
-    private static SecurityFeatureState GetTpm20State(
+    private static unsafe SecurityFeatureState GetTpm20State(
         List<string> detectionErrors)
     {
         try
         {
-            TPM_DEVICE_INFO deviceInfo;
-
-
-            uint result =
+            var result =
                 Tbsi_GetDeviceInfo(
-                    (uint)Marshal.SizeOf<TPM_DEVICE_INFO>(),
-                    out deviceInfo);
+                    (uint)sizeof(TPM_DEVICE_INFO),
+                    out var deviceInfo);
 
 
             // =====================================================
@@ -705,7 +691,7 @@ public static class SystemSecurity
             {
                 Debug.WriteLine(
                     "[SystemSecurity] " +
-                    $"TPM detected. " +
+                    "TPM detected. " +
                     $"Version=0x{deviceInfo.TpmVersion:X8}, " +
                     $"InterfaceType=0x{deviceInfo.TpmInterfaceType:X8}, " +
                     $"ImplementationRevision=0x{deviceInfo.TpmImpRevision:X8}");
@@ -717,9 +703,7 @@ public static class SystemSecurity
 
                 if (deviceInfo.TpmVersion ==
                     TPM_VERSION_20)
-                {
                     return SecurityFeatureState.Running;
-                }
 
 
                 // =================================================
@@ -728,9 +712,7 @@ public static class SystemSecurity
 
                 if (deviceInfo.TpmVersion ==
                     TPM_VERSION_12)
-                {
                     return SecurityFeatureState.Disabled;
-                }
 
 
                 // =================================================
@@ -760,7 +742,7 @@ public static class SystemSecurity
             // OTHER TBS ERROR
             // =====================================================
 
-            string error =
+            var error =
                 $"Tbsi_GetDeviceInfo failed. " +
                 $"TBS result=0x{result:X8}.";
 
@@ -816,22 +798,16 @@ public static class SystemSecurity
     {
         try
         {
-            if (!deviceGuard.Available)
-            {
-                return SecurityFeatureState.Unknown;
-            }
+            if (!deviceGuard.Available) return SecurityFeatureState.Unknown;
 
 
-            bool dmaAvailable =
+            var dmaAvailable =
                 deviceGuard.AvailableSecurityProperties
                     .Contains(
                         DmaProtectionPropertyId);
 
 
-            if (!dmaAvailable)
-            {
-                return SecurityFeatureState.NotSupported;
-            }
+            if (!dmaAvailable) return SecurityFeatureState.NotSupported;
 
 
             //
@@ -865,46 +841,43 @@ public static class SystemSecurity
     {
         try
         {
-            using RegistryKey? key =
+            using var key =
                 Registry.LocalMachine.OpenSubKey(
                     CurrentVersionRegistryPath);
 
 
-            if (key == null)
-            {
-                return WindowsEditionInfo.Unknown();
-            }
+            if (key == null) return WindowsEditionInfo.Unknown();
 
 
-            string productName =
+            var productName =
                 key.GetValue(
                         "ProductName")?
                     .ToString()
                 ?? string.Empty;
 
 
-            string editionId =
+            var editionId =
                 key.GetValue(
                         "EditionID")?
                     .ToString()
                 ?? string.Empty;
 
 
-            string installationType =
+            var installationType =
                 key.GetValue(
                         "InstallationType")?
                     .ToString()
                 ?? string.Empty;
 
 
-            string displayVersion =
+            var displayVersion =
                 key.GetValue(
                         "DisplayVersion")?
                     .ToString()
                 ?? string.Empty;
 
 
-            bool isServer =
+            var isServer =
                 installationType.Contains(
                     "Server",
                     StringComparison.OrdinalIgnoreCase)
@@ -914,7 +887,7 @@ public static class SystemSecurity
                     StringComparison.OrdinalIgnoreCase);
 
 
-            WindowsEdition edition =
+            var edition =
                 DetermineEdition(
                     productName,
                     editionId,
@@ -961,39 +934,24 @@ public static class SystemSecurity
             string editionId,
             bool isServer)
     {
-        if (isServer)
-        {
-            return WindowsEdition.Server;
-        }
+        if (isServer) return WindowsEdition.Server;
 
 
-        string value =
+        var value =
             $"{productName} {editionId}"
                 .ToLowerInvariant();
 
 
-        if (value.Contains("enterprise"))
-        {
-            return WindowsEdition.Enterprise;
-        }
+        if (value.Contains("enterprise")) return WindowsEdition.Enterprise;
 
 
-        if (value.Contains("education"))
-        {
-            return WindowsEdition.Education;
-        }
+        if (value.Contains("education")) return WindowsEdition.Education;
 
 
-        if (value.Contains("pro"))
-        {
-            return WindowsEdition.Pro;
-        }
+        if (value.Contains("pro")) return WindowsEdition.Pro;
 
 
-        if (value.Contains("home"))
-        {
-            return WindowsEdition.Home;
-        }
+        if (value.Contains("home")) return WindowsEdition.Home;
 
 
         return WindowsEdition.Unknown;
@@ -1007,14 +965,7 @@ public static class SystemSecurity
         // Microsoft currently documents Credential Guard support
         // for Enterprise and Education editions.
         //
-        return edition ==
-               WindowsEdition.Enterprise
-               ||
-               edition ==
-               WindowsEdition.Education
-               ||
-               edition ==
-               WindowsEdition.Server;
+        return edition is WindowsEdition.Enterprise or WindowsEdition.Education or WindowsEdition.Server;
     }
 
 
@@ -1028,7 +979,7 @@ public static class SystemSecurity
         string valueName,
         List<string> detectionErrors)
     {
-        int? value =
+        var value =
             GetDwordValue(
                 hive,
                 path,
@@ -1049,34 +1000,28 @@ public static class SystemSecurity
     {
         try
         {
-            using RegistryKey baseKey =
+            using var baseKey =
                 RegistryKey.OpenBaseKey(
                     hive,
                     RegistryView.Registry64);
 
 
-            using RegistryKey? key =
+            using var key =
                 baseKey.OpenSubKey(
                     path);
 
 
-            if (key == null)
-            {
-                return null;
-            }
+            if (key == null) return null;
 
 
-            object? value =
+            var value =
                 key.GetValue(
                     valueName,
                     null,
                     RegistryValueOptions.DoNotExpandEnvironmentNames);
 
 
-            if (value == null)
-            {
-                return null;
-            }
+            if (value == null) return null;
 
 
             return Convert.ToInt32(value);
@@ -1100,7 +1045,7 @@ public static class SystemSecurity
     public static bool IsAdministrator()
     {
         return IsAdministrator(
-            new List<string>());
+            []);
     }
 
 
@@ -1109,11 +1054,11 @@ public static class SystemSecurity
     {
         try
         {
-            using WindowsIdentity identity =
+            using var identity =
                 WindowsIdentity.GetCurrent();
 
 
-            WindowsPrincipal principal =
+            var principal =
                 new WindowsPrincipal(
                     identity);
 
@@ -1140,16 +1085,14 @@ public static class SystemSecurity
     public static void DisableSoftwareProtectionsForTesting()
     {
         if (!IsAdministrator())
-        {
             throw new UnauthorizedAccessException(
                 "Administrator privileges are required.");
-        }
 
 
         //
         // VBS
         //
-        using (RegistryKey key =
+        using (var key =
                Registry.LocalMachine.CreateSubKey(
                    DeviceGuardRegistryPath)
                ?? throw new InvalidOperationException(
@@ -1170,7 +1113,7 @@ public static class SystemSecurity
         //
         // HVCI
         //
-        using (RegistryKey key =
+        using (var key =
                Registry.LocalMachine.CreateSubKey(
                    HvciRegistryPath)
                ?? throw new InvalidOperationException(
@@ -1186,7 +1129,7 @@ public static class SystemSecurity
         //
         // Credential Guard
         //
-        using (RegistryKey key =
+        using (var key =
                Registry.LocalMachine.CreateSubKey(
                    LsaRegistryPath)
                ?? throw new InvalidOperationException(
@@ -1204,50 +1147,44 @@ public static class SystemSecurity
     // ARRAY HELPERS
     // =========================================================
 
-    private static int[] GetIntArray(
-        object? value)
+    private static int[] GetIntArray(object? value)
     {
-        if (value is not Array array)
+        if (value is not Array array) return [];
+
+#pragma warning disable IDE0028 // Simplify collection initialization
+        List<int> values = new(array.Length);
+#pragma warning restore IDE0028 // Simplify collection initialization
+
+        foreach (var item in array)
         {
-            return Array.Empty<int>();
-        }
-
-
-        List<int> values =
-            new(array.Length);
-
-
-        foreach (object? item in array)
-        {
-            if (item == null)
-            {
-                continue;
-            }
-
+            if (item is null) continue;
 
             try
             {
-                values.Add(
-                    Convert.ToInt32(item));
+                values.Add(Convert.ToInt32(item));
             }
-            catch
+            catch (FormatException)
             {
-                // Ignore malformed individual entries.
+                // Ignore malformed entries.
+            }
+            catch (InvalidCastException)
+            {
+                // Ignore unsupported entry types.
+            }
+            catch (OverflowException)
+            {
+                // Ignore values outside the Int32 range.
             }
         }
 
-
-        return values.ToArray();
+        return [.. values];
     }
 
 
     private static int GetInt32(
         object? value)
     {
-        if (value == null)
-        {
-            return 0;
-        }
+        if (value == null) return 0;
 
 
         try
@@ -1270,7 +1207,7 @@ public static class SystemSecurity
         Exception exception,
         List<string> detectionErrors)
     {
-        string message =
+        var message =
             $"[SystemSecurity] {component} detection failed: " +
             exception.Message;
 
@@ -1285,6 +1222,20 @@ public static class SystemSecurity
 
         Debug.WriteLine(
             exception);
+    }
+
+
+    [StructLayout(
+        LayoutKind.Sequential)]
+    private struct TPM_DEVICE_INFO
+    {
+        public uint StructVersion;
+
+        public uint TpmVersion;
+
+        public uint TpmInterfaceType;
+
+        public uint TpmImpRevision;
     }
 
 
@@ -1304,59 +1255,23 @@ public static class SystemSecurity
 
         public bool HvciRunning { get; init; }
 
-        public SecurityFeatureState CredentialGuardState
-        {
-            get;
-            init;
-        }
+        public SecurityFeatureState CredentialGuardState { get; init; }
 
-        public bool CredentialGuardConfigured
-        {
-            get;
-            init;
-        }
+        public bool CredentialGuardConfigured { get; init; }
 
-        public bool CredentialGuardRunning
-        {
-            get;
-            init;
-        }
+        public bool CredentialGuardRunning { get; init; }
 
-        public int[] AvailableSecurityProperties
-        {
-            get;
-            init;
-        } = Array.Empty<int>();
+        public int[] AvailableSecurityProperties { get; init; } = [];
 
-        public int[] RequiredSecurityProperties
-        {
-            get;
-            init;
-        } = Array.Empty<int>();
+        public int[] RequiredSecurityProperties { get; init; } = [];
 
-        public int[] SecurityServicesConfigured
-        {
-            get;
-            init;
-        } = Array.Empty<int>();
+        public int[] SecurityServicesConfigured { get; init; } = [];
 
-        public int[] SecurityServicesRunning
-        {
-            get;
-            init;
-        } = Array.Empty<int>();
+        public int[] SecurityServicesRunning { get; init; } = [];
 
-        public int CodeIntegrityPolicyEnforcementStatus
-        {
-            get;
-            init;
-        }
+        public int CodeIntegrityPolicyEnforcementStatus { get; init; }
 
-        public int UsermodeCodeIntegrityPolicyEnforcementStatus
-        {
-            get;
-            init;
-        }
+        public int UsermodeCodeIntegrityPolicyEnforcementStatus { get; init; }
 
 
         public static DeviceGuardSnapshot Unknown()
@@ -1385,41 +1300,17 @@ public static class SystemSecurity
 
     public sealed class WindowsEditionInfo
     {
-        public WindowsEdition Edition
-        {
-            get;
-            init;
-        }
+        public WindowsEdition Edition { get; init; }
 
-        public string EditionName
-        {
-            get;
-            init;
-        } = string.Empty;
+        public string EditionName { get; init; } = string.Empty;
 
-        public string EditionId
-        {
-            get;
-            init;
-        } = string.Empty;
+        public string EditionId { get; init; } = string.Empty;
 
-        public string DisplayVersion
-        {
-            get;
-            init;
-        } = string.Empty;
+        public string DisplayVersion { get; init; } = string.Empty;
 
-        public bool IsServer
-        {
-            get;
-            init;
-        }
+        public bool IsServer { get; init; }
 
-        public bool CredentialGuardSupported
-        {
-            get;
-            init;
-        }
+        public bool CredentialGuardSupported { get; init; }
 
 
         public static WindowsEditionInfo Unknown()
@@ -1445,31 +1336,19 @@ public static class SystemSecurity
 
     public sealed class SecurityStatus
     {
-        public bool IsAdministrator
-        {
-            get;
-            init;
-        }
+        public bool IsAdministrator { get; init; }
 
 
-        public WindowsEditionInfo Edition
-        {
-            get;
-            init;
-        } = WindowsEditionInfo.Unknown();
+        public WindowsEditionInfo Edition { get; init; } = WindowsEditionInfo.Unknown();
 
 
         // -----------------------------------------------------
         // SECURE BOOT
         // -----------------------------------------------------
 
-        public SecurityFeatureState SecureBootState
-        {
-            get;
-            init;
-        }
+        public SecurityFeatureState SecureBootState { get; init; }
 
-        public bool SecureBootEnabled =>
+        private bool SecureBootEnabled =>
             SecureBootState ==
             SecurityFeatureState.Running;
 
@@ -1478,13 +1357,9 @@ public static class SystemSecurity
         // TPM
         // -----------------------------------------------------
 
-        public SecurityFeatureState Tpm20State
-        {
-            get;
-            init;
-        }
+        public SecurityFeatureState Tpm20State { get; init; }
 
-        public bool Tpm20Present =>
+        private bool Tpm20Present =>
             Tpm20State ==
             SecurityFeatureState.Running;
 
@@ -1493,19 +1368,11 @@ public static class SystemSecurity
         // VBS
         // -----------------------------------------------------
 
-        public SecurityFeatureState VbsState
-        {
-            get;
-            init;
-        }
+        public SecurityFeatureState VbsState { get; init; }
 
-        public bool VbsConfigured
-        {
-            get;
-            init;
-        }
+        public bool VbsConfigured { get; init; }
 
-        public bool VbsRunning =>
+        private bool VbsRunning =>
             VbsState ==
             SecurityFeatureState.Running;
 
@@ -1514,19 +1381,11 @@ public static class SystemSecurity
         // HVCI
         // -----------------------------------------------------
 
-        public SecurityFeatureState HvciState
-        {
-            get;
-            init;
-        }
+        public SecurityFeatureState HvciState { get; init; }
 
-        public bool HvciConfigured
-        {
-            get;
-            init;
-        }
+        public bool HvciConfigured { get; init; }
 
-        public bool HvciRunning =>
+        private bool HvciRunning =>
             HvciState ==
             SecurityFeatureState.Running;
 
@@ -1535,25 +1394,13 @@ public static class SystemSecurity
         // CREDENTIAL GUARD
         // -----------------------------------------------------
 
-        public SecurityFeatureState CredentialGuardState
-        {
-            get;
-            init;
-        }
+        public SecurityFeatureState CredentialGuardState { get; init; }
 
-        public bool CredentialGuardSupported
-        {
-            get;
-            init;
-        }
+        public bool CredentialGuardSupported { get; init; }
 
-        public bool CredentialGuardConfigured
-        {
-            get;
-            init;
-        }
+        public bool CredentialGuardConfigured { get; init; }
 
-        public bool CredentialGuardRunning =>
+        private bool CredentialGuardRunning =>
             CredentialGuardState ==
             SecurityFeatureState.Running;
 
@@ -1562,13 +1409,9 @@ public static class SystemSecurity
         // KERNEL DMA
         // -----------------------------------------------------
 
-        public SecurityFeatureState KernelDmaState
-        {
-            get;
-            init;
-        }
+        public SecurityFeatureState KernelDmaState { get; init; }
 
-        public bool KernelDmaProtectionEnabled =>
+        private bool KernelDmaProtectionEnabled =>
             KernelDmaState ==
             SecurityFeatureState.Running;
 
@@ -1577,45 +1420,25 @@ public static class SystemSecurity
         // DEVICE GUARD
         // -----------------------------------------------------
 
-        public bool DeviceGuardAvailable
-        {
-            get;
-            init;
-        }
+        public bool DeviceGuardAvailable { get; init; }
 
-        public int CodeIntegrityPolicyEnforcementStatus
-        {
-            get;
-            init;
-        }
+        public int CodeIntegrityPolicyEnforcementStatus { get; init; }
 
-        public int UsermodeCodeIntegrityPolicyEnforcementStatus
-        {
-            get;
-            init;
-        }
+        public int UsermodeCodeIntegrityPolicyEnforcementStatus { get; init; }
 
 
         // -----------------------------------------------------
         // REBOOT
         // -----------------------------------------------------
 
-        public bool RebootRequired
-        {
-            get;
-            init;
-        }
+        public bool RebootRequired { get; init; }
 
 
         // -----------------------------------------------------
         // DIAGNOSTICS
         // -----------------------------------------------------
 
-        public IReadOnlyList<string> DetectionErrors
-        {
-            get;
-            init;
-        } = Array.Empty<string>();
+        public IReadOnlyList<string> DetectionErrors { get; init; } = [];
 
 
         // -----------------------------------------------------
@@ -1629,34 +1452,19 @@ public static class SystemSecurity
                 //
                 // Fundamental platform protections.
                 //
-                if (!SecureBootEnabled)
-                {
-                    return false;
-                }
+                if (!SecureBootEnabled) return false;
 
 
-                if (!Tpm20Present)
-                {
-                    return false;
-                }
+                if (!Tpm20Present) return false;
 
 
-                if (!VbsRunning)
-                {
-                    return false;
-                }
+                if (!VbsRunning) return false;
 
 
-                if (!HvciRunning)
-                {
-                    return false;
-                }
+                if (!HvciRunning) return false;
 
 
-                if (!KernelDmaProtectionEnabled)
-                {
-                    return false;
-                }
+                if (!KernelDmaProtectionEnabled) return false;
 
 
                 //
@@ -1669,9 +1477,7 @@ public static class SystemSecurity
                 //
                 if (CredentialGuardSupported &&
                     !CredentialGuardRunning)
-                {
                     return false;
-                }
 
 
                 return true;
@@ -1688,113 +1494,57 @@ public static class SystemSecurity
             get
             {
                 List<string> reasons =
-                    new();
+                    [];
 
 
                 if (!SecureBootEnabled)
-                {
                     reasons.Add(
                         "Secure Boot is not enabled.");
-                }
 
 
                 if (!Tpm20Present)
-                {
                     reasons.Add(
                         "TPM 2.0 is not available.");
-                }
 
 
                 if (!VbsRunning)
-                {
                     reasons.Add(
                         "Virtualization-based Security (VBS) is not running.");
-                }
 
 
                 if (!HvciRunning)
-                {
                     reasons.Add(
                         "Hypervisor-enforced Code Integrity (HVCI) is not running.");
-                }
 
 
                 if (!KernelDmaProtectionEnabled)
-                {
                     reasons.Add(
                         "Kernel DMA Protection is not active or is unavailable.");
-                }
 
 
                 if (CredentialGuardSupported &&
                     !CredentialGuardRunning)
                 {
-                    if (CredentialGuardConfigured)
-                    {
-                        reasons.Add(
-                            "Credential Guard is configured but is not running.");
-                    }
-                    else
-                    {
-                        reasons.Add(
-                            "Credential Guard is not configured.");
-                    }
+                    reasons.Add(
+                        CredentialGuardConfigured
+                            ? "Credential Guard is configured but is not running."
+                            : "Credential Guard is not configured.");
                 }
 
 
                 if (!CredentialGuardSupported)
-                {
                     reasons.Add(
                         $"Credential Guard is not supported/licensed on " +
                         $"{Edition.EditionName}.");
-                }
 
 
                 if (DetectionErrors.Count > 0)
-                {
                     reasons.Add(
                         "One or more security components could not be fully assessed.");
-                }
 
 
                 return reasons;
             }
         }
-    }
-
-
-    // =========================================================
-    // ENUMS
-    // =========================================================
-
-    public enum SecurityFeatureState
-    {
-        Unknown,
-
-        NotSupported,
-
-        NotPresent,
-
-        Disabled,
-
-        Configured,
-
-        Running
-    }
-
-
-    public enum WindowsEdition
-    {
-        Unknown,
-
-        Home,
-
-        Pro,
-
-        Enterprise,
-
-        Education,
-
-        Server
     }
 }

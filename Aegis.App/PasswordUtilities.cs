@@ -8,29 +8,26 @@ public static class PasswordUtilities
     // ================================
     // 1️⃣ Entropy only (live feedback)
     // ================================
-    public static unsafe double ComputeEntropyOnly(SecureString password)
+    public static unsafe double ComputeEntropyOnly(SecureString? password)
     {
         if (password == null || password.Length == 0)
             return 0;
 
-        IntPtr ptr = IntPtr.Zero;
+        var ptr = IntPtr.Zero;
 
         try
         {
             ptr = Marshal.SecureStringToGlobalAllocUnicode(password);
-            Span<char> pwd = new Span<char>((void*)ptr, password.Length);
+            var pwd = new Span<char>((void*)ptr, password.Length);
 
             double entropy = 0;
 
-            for (int i = 0; i < pwd.Length; i++)
+            foreach (var c in pwd)
             {
-                char c = pwd[i];
-
                 if (char.IsWhiteSpace(c))
                     return 0;
 
-                if (char.IsUpper(c)) entropy += Math.Log2(26);
-                else if (char.IsLower(c)) entropy += Math.Log2(26);
+                if (char.IsUpper(c) || char.IsLower(c)) entropy += Math.Log2(26);
                 else if (char.IsDigit(c)) entropy += Math.Log2(10);
                 else if (char.IsSymbol(c) || char.IsPunctuation(c)) entropy += Math.Log2(32);
                 else entropy += Math.Log2(32);
@@ -49,8 +46,8 @@ public static class PasswordUtilities
     // 2️⃣ Policy validation (no entropy)
     // =================================
     public static unsafe bool ValidatePasswordPolicy(
-        SecureString password,
-        SecureString confirmPassword)
+        SecureString? password,
+        SecureString? confirmPassword)
     {
         if (password == null || confirmPassword == null)
             return false;
@@ -60,27 +57,27 @@ public static class PasswordUtilities
             password.Length > 64)
             return false;
 
-        IntPtr pwdPtr = IntPtr.Zero;
-        IntPtr confirmPtr = IntPtr.Zero;
+        var pwdPtr = IntPtr.Zero;
+        var confirmPtr = IntPtr.Zero;
 
         try
         {
             pwdPtr = Marshal.SecureStringToGlobalAllocUnicode(password);
             confirmPtr = Marshal.SecureStringToGlobalAllocUnicode(confirmPassword);
 
-            int len = password.Length;
-            Span<char> pwd = new Span<char>((void*)pwdPtr, len);
-            Span<char> confirm = new Span<char>((void*)confirmPtr, len);
+            var len = password.Length;
+            var pwd = new Span<char>((void*)pwdPtr, len);
+            var confirm = new Span<char>((void*)confirmPtr, len);
 
-            bool mismatch = false;
-            bool hasUpper = false;
-            bool hasLower = false;
-            bool hasDigit = false;
-            bool hasSymbol = false;
+            var mismatch = false;
+            var hasUpper = false;
+            var hasLower = false;
+            var hasDigit = false;
+            var hasSymbol = false;
 
-            for (int i = 0; i < len; i++)
+            for (var i = 0; i < len; i++)
             {
-                char c = pwd[i];
+                var c = pwd[i];
 
                 mismatch |= c != confirm[i];
 
@@ -124,25 +121,25 @@ public static class PasswordUtilities
     // 4️⃣ Constant-time SecureString comparison
     // ==========================================
     public static unsafe bool SecureEquals(
-        SecureString a,
-        SecureString b)
+        SecureString? a,
+        SecureString? b)
     {
         if (a == null || b == null || a.Length != b.Length)
             return false;
 
-        IntPtr pa = IntPtr.Zero;
-        IntPtr pb = IntPtr.Zero;
+        var pa = IntPtr.Zero;
+        var pb = IntPtr.Zero;
 
         try
         {
             pa = Marshal.SecureStringToGlobalAllocUnicode(a);
             pb = Marshal.SecureStringToGlobalAllocUnicode(b);
 
-            Span<char> sa = new Span<char>((void*)pa, a.Length);
-            Span<char> sb = new Span<char>((void*)pb, b.Length);
+            var sa = new Span<char>((void*)pa, a.Length);
+            var sb = new Span<char>((void*)pb, b.Length);
 
-            bool diff = false;
-            for (int i = 0; i < sa.Length; i++)
+            var diff = false;
+            for (var i = 0; i < sa.Length; i++)
                 diff |= sa[i] != sb[i];
 
             return !diff;

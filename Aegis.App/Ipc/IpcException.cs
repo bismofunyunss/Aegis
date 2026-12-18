@@ -1,14 +1,9 @@
 ﻿using Aegis.Contracts;
-using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace Aegis.App.Ipc;
 
 public sealed class IpcException : Exception
 {
-    public IpcErrorCode ErrorCode { get; }
-
     public IpcException(
         IpcErrorCode errorCode,
         string message)
@@ -25,4 +20,6 @@ public sealed class IpcException : Exception
     {
         ErrorCode = errorCode;
     }
+
+    public IpcErrorCode ErrorCode { get; }
 }

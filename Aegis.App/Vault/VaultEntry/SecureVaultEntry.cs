@@ -1,370 +1,346 @@
 ﻿using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using static Aegis.App.Vault.SecureCharBuffer;
 
-namespace Aegis.App.Vault
+namespace Aegis.App.Vault.VaultEntry;
+
+public sealed class SecureVaultEntry : INotifyPropertyChanged, IDisposable
 {
-    public sealed class SecureVaultEntry : INotifyPropertyChanged, IDisposable
+    private static readonly UTF8Encoding StrictUtf8 =
+        new(false, true);
+
+    private readonly SecureCharBuffer _account = new();
+    private readonly SecureCharBuffer _email = new();
+    private readonly SecureCharBuffer _notes = new();
+    private readonly SecureCharBuffer _password = new();
+    private readonly SecureCharBuffer _username = new();
+
+    private bool _disposed;
+
+    // ============================================================
+    // FIELD LENGTHS
+    // ============================================================
+
+    public int AccountLength => GetLength(_account);
+    public int UsernameLength => GetLength(_username);
+    public int EmailLength => GetLength(_email);
+    public int PasswordLength => GetLength(_password);
+    public int NotesLength => GetLength(_notes);
+
+    public bool HasPassword => PasswordLength > 0;
+    public bool HasNotes => NotesLength > 0;
+
+    // ============================================================
+    // DISPOSE
+    // ============================================================
+
+    public void Dispose()
     {
-        private SecureBuffer? _password;
-        private SecureBuffer? _notes;
+        if (_disposed)
+            return;
 
-        private string _account = string.Empty;
-        private string _username = string.Empty;
-        private string _email = string.Empty;
+        _disposed = true;
 
-        private bool _disposed;
+        _account.Dispose();
+        _username.Dispose();
+        _email.Dispose();
+        _password.Dispose();
+        _notes.Dispose();
 
-        // ============================================================
-        // NON-SENSITIVE FIELDS
-        // ============================================================
+        PropertyChanged = null;
 
-        public string Account
+        GC.SuppressFinalize(this);
+    }
+
+    // ============================================================
+    // NOTIFICATIONS
+    // ============================================================
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    // ============================================================
+    // ACCOUNT
+    // ============================================================
+
+    public void SetAccount(ReadOnlySpan<char> value)
+    {
+        SetField(_account, value, nameof(AccountLength));
+    }
+
+    public void SetAccount(ReadOnlySpan<byte> plaintext)
+    {
+        SetFromUtf8(_account, plaintext, nameof(AccountLength));
+    }
+
+    public int CopyAccountTo(Span<char> destination)
+    {
+        ThrowIfDisposed();
+        return _account.CopyTo(destination);
+    }
+
+    public byte[] GetAccountBytes()
+    {
+        return GetUtf8Bytes(_account);
+    }
+
+    public void WithAccount(ReadOnlyCharSpanAction action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        ThrowIfDisposed();
+        _account.WithReadOnlySpan(action);
+    }
+
+    // ============================================================
+    // USERNAME
+    // ============================================================
+
+    public void SetUsername(ReadOnlySpan<char> value)
+    {
+        SetField(_username, value, nameof(UsernameLength));
+    }
+
+    public void SetUsername(ReadOnlySpan<byte> plaintext)
+    {
+        SetFromUtf8(_username, plaintext, nameof(UsernameLength));
+    }
+
+    public int CopyUsernameTo(Span<char> destination)
+    {
+        ThrowIfDisposed();
+        return _username.CopyTo(destination);
+    }
+
+    public byte[] GetUsernameBytes()
+    {
+        return GetUtf8Bytes(_username);
+    }
+
+    public void WithUsername(ReadOnlyCharSpanAction action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        ThrowIfDisposed();
+        _username.WithReadOnlySpan(action);
+    }
+
+    // ============================================================
+    // EMAIL
+    // ============================================================
+
+    public void SetEmail(ReadOnlySpan<char> value)
+    {
+        SetField(_email, value, nameof(EmailLength));
+    }
+
+    public void SetEmail(ReadOnlySpan<byte> plaintext)
+    {
+        SetFromUtf8(_email, plaintext, nameof(EmailLength));
+    }
+
+    public int CopyEmailTo(Span<char> destination)
+    {
+        ThrowIfDisposed();
+        return _email.CopyTo(destination);
+    }
+
+    public byte[] GetEmailBytes()
+    {
+        return GetUtf8Bytes(_email);
+    }
+
+    public void WithEmail(ReadOnlyCharSpanAction action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        ThrowIfDisposed();
+        _email.WithReadOnlySpan(action);
+    }
+
+    // ============================================================
+    // PASSWORD
+    // ============================================================
+
+    public void SetPassword(ReadOnlySpan<char> value)
+    {
+        SetField(_password, value, nameof(PasswordLength));
+        OnPropertyChanged(nameof(HasPassword));
+    }
+
+    public void SetPassword(ReadOnlySpan<byte> plaintext)
+    {
+        SetFromUtf8(_password, plaintext, nameof(PasswordLength));
+        OnPropertyChanged(nameof(HasPassword));
+    }
+
+    public int CopyPasswordTo(Span<char> destination)
+    {
+        ThrowIfDisposed();
+        return _password.CopyTo(destination);
+    }
+
+    public byte[] GetPasswordBytes()
+    {
+        return GetUtf8Bytes(_password);
+    }
+
+
+    public void WithPassword(ReadOnlyCharSpanAction action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        ThrowIfDisposed();
+
+        _password.WithReadOnlySpan(action);
+    }
+
+
+    // ============================================================
+    // NOTES
+    // ============================================================
+
+    public void SetNotes(ReadOnlySpan<char> value)
+    {
+        SetField(_notes, value, nameof(NotesLength));
+        OnPropertyChanged(nameof(HasNotes));
+    }
+
+    public void SetNotes(ReadOnlySpan<byte> plaintext)
+    {
+        SetFromUtf8(_notes, plaintext, nameof(NotesLength));
+        OnPropertyChanged(nameof(HasNotes));
+    }
+
+    public int CopyNotesTo(Span<char> destination)
+    {
+        ThrowIfDisposed();
+        return _notes.CopyTo(destination);
+    }
+
+    public byte[] GetNotesBytes()
+    {
+        return GetUtf8Bytes(_notes);
+    }
+
+    public void WithNotes(ReadOnlyCharSpanAction action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        ThrowIfDisposed();
+        _notes.WithReadOnlySpan(action);
+    }
+
+    // ============================================================
+    // CLEAR
+    // ============================================================
+
+    public void ClearSensitive()
+    {
+        ThrowIfDisposed();
+
+        _account.Clear();
+        _username.Clear();
+        _email.Clear();
+        _password.Clear();
+        _notes.Clear();
+
+        OnPropertyChanged(nameof(AccountLength));
+        OnPropertyChanged(nameof(UsernameLength));
+        OnPropertyChanged(nameof(EmailLength));
+        OnPropertyChanged(nameof(PasswordLength));
+        OnPropertyChanged(nameof(NotesLength));
+        OnPropertyChanged(nameof(HasPassword));
+        OnPropertyChanged(nameof(HasNotes));
+
+        VaultState.IsDirty = true;
+    }
+
+    // ============================================================
+    // HELPERS
+    // ============================================================
+
+    private int GetLength(SecureCharBuffer buffer)
+    {
+        ThrowIfDisposed();
+        return buffer.Length;
+    }
+
+    private void SetField(
+        SecureCharBuffer buffer,
+        ReadOnlySpan<char> value,
+        string propertyName)
+    {
+        ThrowIfDisposed();
+
+        buffer.Set(value);
+
+        OnPropertyChanged(propertyName);
+        VaultState.IsDirty = true;
+    }
+
+    private void SetFromUtf8(
+        SecureCharBuffer buffer,
+        ReadOnlySpan<byte> plaintext,
+        string propertyName)
+    {
+        ThrowIfDisposed();
+
+        var charCount = StrictUtf8.GetCharCount(plaintext);
+        var temporary = new char[charCount];
+
+        try
         {
-            get
-            {
-                ThrowIfDisposed();
-                return _account;
-            }
-            set
-            {
-                ThrowIfDisposed();
+            StrictUtf8.GetChars(plaintext, temporary);
 
-                value ??= string.Empty;
+            buffer.Set(temporary);
 
-                if (_account == value)
-                    return;
-
-                _account = value;
-
-                OnPropertyChanged();
-                VaultState.IsDirty = true;
-            }
+            OnPropertyChanged(propertyName);
+            VaultState.IsDirty = true;
         }
-
-        public string Username
+        finally
         {
-            get
-            {
-                ThrowIfDisposed();
-                return _username;
-            }
-            set
-            {
-                ThrowIfDisposed();
-
-                value ??= string.Empty;
-
-                if (_username == value)
-                    return;
-
-                _username = value;
-
-                OnPropertyChanged();
-                VaultState.IsDirty = true;
-            }
+            CryptographicOperations.ZeroMemory(
+                MemoryMarshal.AsBytes(temporary.AsSpan()));
         }
+    }
 
-        public string Email
+    private byte[] GetUtf8Bytes(SecureCharBuffer buffer)
+    {
+        ThrowIfDisposed();
+
+        var charCount = buffer.Length;
+        var temporary = new char[charCount];
+
+        try
         {
-            get
-            {
-                ThrowIfDisposed();
-                return _email;
-            }
-            set
-            {
-                ThrowIfDisposed();
+            var copied = buffer.CopyTo(temporary);
 
-                value ??= string.Empty;
+            if (copied != charCount)
+                throw new InvalidOperationException(
+                    "The secure buffer length changed during copying.");
 
-                if (_email == value)
-                    return;
+            var byteCount = StrictUtf8.GetByteCount(temporary);
+            var result = new byte[byteCount];
 
-                _email = value;
+            StrictUtf8.GetBytes(temporary, result);
 
-                OnPropertyChanged();
-                VaultState.IsDirty = true;
-            }
+            return result;
         }
-
-        // ============================================================
-        // PASSWORD
-        // ============================================================
-
-        public string Password
+        finally
         {
-            get
-            {
-                ThrowIfDisposed();
-
-                if (_password is null)
-                    return string.Empty;
-
-                byte[] plaintext =
-                    GetPasswordBytes();
-
-                try
-                {
-                    return Encoding.UTF8.GetString(
-                        plaintext);
-                }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(
-                        plaintext);
-                }
-            }
-            set
-            {
-                ThrowIfDisposed();
-
-                value ??= string.Empty;
-
-                byte[] plaintext =
-                    Encoding.UTF8.GetBytes(value);
-
-                try
-                {
-                    SetPassword(plaintext);
-                }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(
-                        plaintext);
-                }
-
-                OnPropertyChanged();
-                OnPropertyChanged(nameof(HasPassword));
-
-                VaultState.IsDirty = true;
-            }
+            CryptographicOperations.ZeroMemory(
+                MemoryMarshal.AsBytes(temporary.AsSpan()));
         }
+    }
 
-        // ============================================================
-        // NOTES
-        // ============================================================
+    private void ThrowIfDisposed()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+    }
 
-        public string Notes
-        {
-            get
-            {
-                ThrowIfDisposed();
-
-                if (_notes is null)
-                    return string.Empty;
-
-                byte[] plaintext =
-                    GetNotesBytes();
-
-                try
-                {
-                    return Encoding.UTF8.GetString(
-                        plaintext);
-                }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(
-                        plaintext);
-                }
-            }
-            set
-            {
-                ThrowIfDisposed();
-
-                value ??= string.Empty;
-
-                byte[] plaintext =
-                    Encoding.UTF8.GetBytes(value);
-
-                try
-                {
-                    SetNotes(plaintext);
-                }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(
-                        plaintext);
-                }
-
-                OnPropertyChanged();
-                OnPropertyChanged(nameof(HasNotes));
-
-                VaultState.IsDirty = true;
-            }
-        }
-
-        public bool HasPassword
-        {
-            get
-            {
-                ThrowIfDisposed();
-                return _password is not null;
-            }
-        }
-
-        public bool HasNotes
-        {
-            get
-            {
-                ThrowIfDisposed();
-                return _notes is not null;
-            }
-        }
-
-        // ============================================================
-        // PASSWORD STORAGE
-        // ============================================================
-
-        public void SetPassword(
-            ReadOnlySpan<byte> plaintext)
-        {
-            ThrowIfDisposed();
-
-            byte[] copy =
-                plaintext.ToArray();
-
-            try
-            {
-                var newBuffer =
-                    new SecureBuffer(copy);
-
-                _password?.Dispose();
-
-                _password =
-                    newBuffer;
-            }
-            finally
-            {
-                // SecureBuffer consumes and clears
-                // its constructor input.
-                CryptographicOperations.ZeroMemory(
-                    copy);
-            }
-
-            OnPropertyChanged(nameof(Password));
-            OnPropertyChanged(nameof(HasPassword));
-        }
-
-        public byte[] GetPasswordBytes()
-        {
-            ThrowIfDisposed();
-
-            if (_password is null)
-                return Array.Empty<byte>();
-
-            return _password.ToArrayCopy();
-        }
-
-        // ============================================================
-        // NOTES STORAGE
-        // ============================================================
-
-        public void SetNotes(
-            ReadOnlySpan<byte> plaintext)
-        {
-            ThrowIfDisposed();
-
-            byte[] copy =
-                plaintext.ToArray();
-
-            try
-            {
-                var newBuffer =
-                    new SecureBuffer(copy);
-
-                _notes?.Dispose();
-
-                _notes =
-                    newBuffer;
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(
-                    copy);
-            }
-
-            OnPropertyChanged(nameof(Notes));
-            OnPropertyChanged(nameof(HasNotes));
-        }
-
-        public byte[] GetNotesBytes()
-        {
-            ThrowIfDisposed();
-
-            if (_notes is null)
-                return Array.Empty<byte>();
-
-            return _notes.ToArrayCopy();
-        }
-
-        // ============================================================
-        // CLEAR
-        // ============================================================
-
-        public void ClearSensitive()
-        {
-            if (_disposed)
-                return;
-
-            _password?.Dispose();
-            _password = null;
-
-            _notes?.Dispose();
-            _notes = null;
-
-            OnPropertyChanged(nameof(Password));
-            OnPropertyChanged(nameof(Notes));
-            OnPropertyChanged(nameof(HasPassword));
-            OnPropertyChanged(nameof(HasNotes));
-        }
-
-        // ============================================================
-        // DISPOSE
-        // ============================================================
-
-        public void Dispose()
-        {
-            if (_disposed)
-                return;
-
-            _disposed = true;
-
-            _password?.Dispose();
-            _password = null;
-
-            _notes?.Dispose();
-            _notes = null;
-
-            _account = string.Empty;
-            _username = string.Empty;
-            _email = string.Empty;
-
-            GC.SuppressFinalize(this);
-        }
-
-        // ============================================================
-        // HELPERS
-        // ============================================================
-
-        private void ThrowIfDisposed()
-        {
-            ObjectDisposedException.ThrowIf(
-                _disposed,
-                this);
-        }
-
-        public event PropertyChangedEventHandler?
-            PropertyChanged;
-
-        private void OnPropertyChanged(
-            [CallerMemberName] string? propertyName = null)
-        {
-            PropertyChanged?.Invoke(
-                this,
-                new PropertyChangedEventArgs(
-                    propertyName));
-        }
+    private void OnPropertyChanged(
+        [CallerMemberName] string? propertyName = null)
+    {
+        PropertyChanged?.Invoke(
+            this,
+            new PropertyChangedEventArgs(propertyName));
     }
 }

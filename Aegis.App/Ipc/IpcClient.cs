@@ -1,7 +1,4 @@
-﻿using Aegis.App.Crypto;
-using Aegis.Contracts;
-using Aegis.Contracts.IPC;
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
@@ -9,6 +6,9 @@ using System.Security;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Aegis.App.Session;
+using Aegis.Contracts;
+using Aegis.Contracts.IPC;
 
 namespace Aegis.App.Ipc;
 
@@ -30,6 +30,22 @@ public sealed class IpcClient : IDisposable
         new(1, 1);
 
     private bool _disposed;
+
+    // =========================================================
+    // DISPOSAL
+    // =========================================================
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+
+        _sendLock.Dispose();
+
+        GC.SuppressFinalize(this);
+    }
 
     // =========================================================
     // REGISTER
@@ -55,11 +71,9 @@ public sealed class IpcClient : IDisposable
             pcrs);
 
         if (password.Length == 0)
-        {
             throw new ArgumentException(
                 "Password is empty.",
                 nameof(password));
-        }
 
         byte[]? payload = null;
 
@@ -87,7 +101,7 @@ public sealed class IpcClient : IDisposable
                     Counter = 0
                 };
 
-            IpcResponse response =
+            var response =
                 await SendBootstrapAsync(
                     request,
                     username,
@@ -145,7 +159,7 @@ public sealed class IpcClient : IDisposable
                     Counter = 0
                 };
 
-            IpcResponse response =
+            var response =
                 await SendBootstrapAsync(
                     request,
                     username,
@@ -154,7 +168,7 @@ public sealed class IpcClient : IDisposable
             if (!response.Success)
                 return null;
 
-            LoginBeginResult result =
+            var result =
                 DeserializeData<LoginBeginResult>(
                     response);
 
@@ -230,7 +244,7 @@ public sealed class IpcClient : IDisposable
                         0
                 };
 
-            IpcResponse response =
+            var response =
                 await SendBootstrapAsync(
                     request,
                     username,
@@ -239,7 +253,7 @@ public sealed class IpcClient : IDisposable
             if (!response.Success)
                 return null;
 
-            LoginResult login =
+            var login =
                 DeserializeData<LoginResult>(
                     response);
 
@@ -249,21 +263,17 @@ public sealed class IpcClient : IDisposable
                     login.SessionId) ||
                 login.SessionKey is null ||
                 login.SessionKey.Length !=
-                    IpcProtocol.SessionKeySize)
-            {
+                IpcProtocol.SessionKeySize)
                 throw new SecurityException(
                     "Invalid session response.");
-            }
 
             ValidateSessionId(
                 login.SessionId);
 
             if (login.ExpiresUtc <=
                 login.CreatedUtc)
-            {
                 throw new SecurityException(
                     "Invalid session response.");
-            }
 
             exportedSessionKey =
                 login.SessionKey;
@@ -342,7 +352,7 @@ public sealed class IpcClient : IDisposable
                         0
                 };
 
-            IpcResponse response =
+            var response =
                 await SendBootstrapAsync(
                     request,
                     username,
@@ -397,7 +407,7 @@ public sealed class IpcClient : IDisposable
                     Payload = payload
                 };
 
-            IpcResponse response =
+            var response =
                 await SendAsync(
                     request,
                     cancellationToken);
@@ -457,7 +467,7 @@ public sealed class IpcClient : IDisposable
                     Payload = payload
                 };
 
-            IpcResponse response =
+            var response =
                 await SendAsync(
                     request,
                     cancellationToken);
@@ -491,18 +501,14 @@ public sealed class IpcClient : IDisposable
             newPassword);
 
         if (currentPassword.Length == 0)
-        {
             throw new ArgumentException(
                 "Current password is empty.",
                 nameof(currentPassword));
-        }
 
         if (newPassword.Length == 0)
-        {
             throw new ArgumentException(
                 "New password is empty.",
                 nameof(newPassword));
-        }
 
         EnsureNotDisposed();
         EnsureAuthenticated();
@@ -535,7 +541,7 @@ public sealed class IpcClient : IDisposable
                         payload
                 };
 
-            IpcResponse response =
+            var response =
                 await SendAsync(
                     request,
                     cancellationToken);
@@ -571,7 +577,7 @@ public sealed class IpcClient : IDisposable
                         "logout"
                 };
 
-            IpcResponse response =
+            var response =
                 await SendAsync(
                     request,
                     cancellationToken);
@@ -611,7 +617,7 @@ public sealed class IpcClient : IDisposable
         // ClientSessionManager.Current.Username.
         // ---------------------------------------------------------
 
-        string logIdentity =
+        var logIdentity =
             NormalizeLogUsername(
                 logUsername);
 
@@ -646,7 +652,7 @@ public sealed class IpcClient : IDisposable
             // Connect
             // ---------------------------------------------------------
 
-            await using NamedPipeClientStream client =
+            await using var client =
                 CreateClient();
 
             FileLogger.ClientLog(
@@ -705,7 +711,7 @@ public sealed class IpcClient : IDisposable
                 "CLIENT: bootstrap deserializing response...",
                 logIdentity);
 
-            IpcResponse response =
+            var response =
                 DeserializeResponse(
                     responseBytes);
 
@@ -756,9 +762,7 @@ public sealed class IpcClient : IDisposable
     {
         if (string.IsNullOrWhiteSpace(
                 username))
-        {
             return BootstrapLogUsername;
-        }
 
         return username.Trim();
     }
@@ -781,16 +785,16 @@ public sealed class IpcClient : IDisposable
 
         try
         {
-            ClientSession session =
+            var session =
                 ClientSessionManager.Current;
 
             ValidateClientSession(
                 session);
 
-            string sessionId =
+            var sessionId =
                 session.SessionId!;
 
-            ulong counter =
+            var counter =
                 session.NextCounter();
 
             request.SessionId =
@@ -838,15 +842,13 @@ public sealed class IpcClient : IDisposable
 
                 if (sessionKey.Length !=
                     IpcProtocol.SessionKeySize)
-                {
                     throw new SecurityException(
                         "Invalid session key.");
-                }
 
                 Debug.WriteLine(
                     "CLIENT: encrypting request...");
 
-                SecureEnvelope envelope =
+                var envelope =
                     VaultTransport.EncryptOutgoing(
                         sessionKey,
                         plaintext,
@@ -871,7 +873,7 @@ public sealed class IpcClient : IDisposable
                 ValidateMessageSize(
                     envelopeBytes.Length);
 
-                await using NamedPipeClientStream client =
+                await using var client =
                     CreateClient();
 
                 Debug.WriteLine(
@@ -911,7 +913,7 @@ public sealed class IpcClient : IDisposable
                 Debug.WriteLine(
                     "CLIENT: deserializing response envelope...");
 
-                SecureEnvelope responseEnvelope =
+                var responseEnvelope =
                     DeserializeEnvelope(
                         responseBytes);
 
@@ -936,7 +938,7 @@ public sealed class IpcClient : IDisposable
                 Debug.WriteLine(
                     "CLIENT: deserializing IpcResponse...");
 
-                IpcResponse response =
+                var response =
                     DeserializeResponse(
                         decrypted);
 
@@ -1032,7 +1034,7 @@ public sealed class IpcClient : IDisposable
             length,
             data.Length);
 
-        byte[] lengthBytes =
+        var lengthBytes =
             length.ToArray();
 
         try
@@ -1059,7 +1061,7 @@ public sealed class IpcClient : IDisposable
         Stream stream,
         CancellationToken cancellationToken)
     {
-        byte[] lengthBuffer =
+        var lengthBuffer =
             new byte[LengthPrefixSize];
 
         try
@@ -1069,14 +1071,14 @@ public sealed class IpcClient : IDisposable
                 lengthBuffer,
                 cancellationToken);
 
-            int length =
+            var length =
                 BinaryPrimitives.ReadInt32LittleEndian(
                     lengthBuffer);
 
             ValidateMessageSize(
                 length);
 
-            byte[] result =
+            var result =
                 new byte[length];
 
             try
@@ -1105,20 +1107,18 @@ public sealed class IpcClient : IDisposable
         byte[] buffer,
         CancellationToken cancellationToken)
     {
-        int offset = 0;
+        var offset = 0;
 
         while (offset < buffer.Length)
         {
-            int read =
+            var read =
                 await stream.ReadAsync(
                     buffer.AsMemory(offset),
                     cancellationToken);
 
             if (read == 0)
-            {
                 throw new EndOfStreamException(
                     "IPC connection closed unexpectedly.");
-            }
 
             offset += read;
         }
@@ -1130,7 +1130,7 @@ public sealed class IpcClient : IDisposable
 
     private static void EnsureAuthenticated()
     {
-        ClientSession session =
+        var session =
             ClientSessionManager.Current;
 
         ValidateClientSession(
@@ -1145,10 +1145,8 @@ public sealed class IpcClient : IDisposable
 
         if (string.IsNullOrWhiteSpace(
                 session.SessionId))
-        {
             throw new SecurityException(
                 "Invalid session.");
-        }
 
         ValidateSessionId(
             session.SessionId);
@@ -1162,17 +1160,15 @@ public sealed class IpcClient : IDisposable
                 "Session expired.");
         }
 
-        byte[] key =
+        var key =
             session.SessionKey.Export();
 
         try
         {
             if (key.Length !=
                 IpcProtocol.SessionKeySize)
-            {
                 throw new SecurityException(
                     "Invalid session key.");
-            }
         }
         finally
         {
@@ -1184,23 +1180,19 @@ public sealed class IpcClient : IDisposable
         string sessionId)
     {
         if (sessionId.Length != 32)
-        {
             throw new SecurityException(
                 "Invalid session.");
-        }
 
-        foreach (char c in sessionId)
+        foreach (var c in sessionId)
         {
-            bool hex =
+            var hex =
                 c is >= '0' and <= '9'
-                or >= 'A' and <= 'F'
-                or >= 'a' and <= 'f';
+                    or >= 'A' and <= 'F'
+                    or >= 'a' and <= 'f';
 
             if (!hex)
-            {
                 throw new SecurityException(
                     "Invalid session.");
-            }
         }
     }
 
@@ -1209,30 +1201,21 @@ public sealed class IpcClient : IDisposable
     {
         if (string.IsNullOrWhiteSpace(code) ||
             code.Length != 6)
-        {
             throw new SecurityException(
                 "Invalid authentication code.");
-        }
 
-        foreach (char c in code)
-        {
+        foreach (var c in code)
             if (c is < '0' or > '9')
-            {
                 throw new SecurityException(
                     "Invalid authentication code.");
-            }
-        }
     }
 
     private static void ValidateMessageSize(
         int length)
     {
-        if (length <= 0 ||
-            length > IpcProtocol.MaxMessageSize)
-        {
+        if (length is <= 0 or > IpcProtocol.MaxMessageSize)
             throw new SecurityException(
                 "Invalid IPC message size.");
-        }
     }
 
     // =========================================================
@@ -1279,19 +1262,15 @@ public sealed class IpcClient : IDisposable
         IpcResponse response)
     {
         if (!response.Success)
-        {
             throw new IpcException(
                 response.ErrorCode,
                 GetSafeErrorMessage(
                     response.ErrorCode));
-        }
 
         if (string.IsNullOrWhiteSpace(
                 response.Data))
-        {
             throw new SecurityException(
                 "Server returned an empty response.");
-        }
 
         try
         {
@@ -1315,7 +1294,7 @@ public sealed class IpcClient : IDisposable
         if (response.Success)
             return;
 
-        string message =
+        var message =
             IpcErrorMessages.Get(
                 response.ErrorCode);
 
@@ -1459,22 +1438,6 @@ public sealed class IpcClient : IDisposable
             response);
     }
 
-    // =========================================================
-    // DISPOSAL
-    // =========================================================
-
-    public void Dispose()
-    {
-        if (_disposed)
-            return;
-
-        _disposed = true;
-
-        _sendLock.Dispose();
-
-        GC.SuppressFinalize(this);
-    }
-
     private void EnsureNotDisposed()
     {
         ObjectDisposedException.ThrowIf(
@@ -1490,9 +1453,7 @@ public sealed class IpcClient : IDisposable
         byte[]? data)
     {
         if (data is { Length: > 0 })
-        {
             CryptographicOperations.ZeroMemory(
                 data);
-        }
     }
 }

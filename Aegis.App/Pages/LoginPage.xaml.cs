@@ -1,27 +1,28 @@
-﻿using Aegis.App.Core;
-using Aegis.App.Crypto;
-using Aegis.App.Ipc;
-using Aegis.App.SecureStringUtil;
-using Aegis.App.Vault;
-using Aegis.App.Vault.VaultEntry;
-using Aegis.App.Verification;
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Security;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Aegis.App.Core;
+using Aegis.App.Ipc;
+using Aegis.App.SecureStringUtil;
+using Aegis.App.Security;
+using Aegis.App.Session;
+using Aegis.App.Vault;
+using Aegis.App.Vault.VaultEntry;
+using Aegis.App.Verification;
 using VaultState = Aegis.App.Vault.VaultState;
 
 namespace Aegis.App.Pages;
 
 /// <summary>
-/// Interaction logic for LoginPage.xaml
+///     Interaction logic for LoginPage.xaml
 /// </summary>
-public partial class LoginPage : Page, IWindowResizablePage
+public partial class LoginPage : IWindowResizablePage
 {
-    internal string _username = string.Empty;
+    private string _username = string.Empty;
 
     public LoginPage()
     {
@@ -237,37 +238,50 @@ public partial class LoginPage : Page, IWindowResizablePage
     // =========================================================
 
     private async void LoginButton_Click(
-        object sender,
-        RoutedEventArgs e)
+     object sender,
+     RoutedEventArgs e)
     {
-        var passwordBytes =
-            ToBytes.ToUtf8Bytes(
-                PasswordBox.SecurePassword);
-
-        _username =
-            UsernameBox.Text.Trim();
-
-        if (string.IsNullOrEmpty(_username) || passwordBytes.Length == 0)
+        if (string.IsNullOrEmpty(_username) || PasswordBox.SecurePassword.Length == 0)
             return;
 
-        bool result = false;
+        byte[] passwordBytes = [];
+
+        var result = false;
+
+        LoginButton.IsEnabled = false;
 
         try
         {
-            result =
-                await LoginAsync(
-                    passwordBytes,
-                    _username);
+            using (var securePassword =
+                   PasswordBox.SecurePassword)
+            {
+                passwordBytes =
+                    ToBytes.ToUtf8Bytes(
+                        securePassword);
+            }
+
+            _username =
+                UsernameBox.Text.Trim();
+
+            if (string.IsNullOrEmpty(_username) ||
+                passwordBytes.Length == 0)
+            {
+                return;
+            }
+
+            result = await LoginAsync(
+                passwordBytes,
+                _username);
         }
         catch (CryptographicException ex)
         {
             FileLogger.Log(
                 ex,
-                "A cryptographic error has occured.",
+                "A cryptographic error has occurred.",
                 _username);
 
             MessageBox.Show(
-                "A cryptographic error has occured.",
+                "A cryptographic error has occurred.",
                 "Login Failed",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
@@ -276,11 +290,11 @@ public partial class LoginPage : Page, IWindowResizablePage
         {
             FileLogger.Log(
                 ex,
-                "A JSON file error has occured.",
+                "A JSON file error has occurred.",
                 _username);
 
             MessageBox.Show(
-                "A JSON file error has occured.",
+                "A JSON file error has occurred.",
                 "Login Failed",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
@@ -289,44 +303,54 @@ public partial class LoginPage : Page, IWindowResizablePage
         {
             FileLogger.Log(
                 ex,
-                "A security error has occured.",
+                "A security error has occurred.",
                 _username);
 
             MessageBox.Show(
-                "A security error has occured.",
+                "A security error has occurred.",
                 "Security Error",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
         }
         catch (Exception ex)
         {
-            FileLogger.Log(
-                ex,
-                "An error has occured.",
-                _username);
+            try
+            {
+                FileLogger.Log(
+                    ex,
+                    "An unexpected login error has occurred.",
+                    _username);
+            }
+            catch
+            {
+                // Logging failure must not escape the event handler.
+            }
 
-            MessageBox.Show(
-                "An error has occured.",
-                "Login Failed",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            try
+            {
+                MessageBox.Show(
+                    "An unexpected error has occurred.",
+                    "Login Failed",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+            catch
+            {
+                // Prevent UI reporting failures from escaping.
+            }
         }
         finally
         {
             CryptographicOperations.ZeroMemory(
                 passwordBytes);
 
-            LoginButton.IsEnabled =
-                !result;
+            PasswordBox.Clear();
 
-            LogoutButton.IsEnabled =
-                result;
+            LoginButton.IsEnabled = !result;
+            LogoutButton.IsEnabled = result;
 
-            UsernameBox.IsEnabled =
-                !result;
-
-            PasswordBox.IsEnabled =
-                !result;
+            UsernameBox.IsEnabled = !result;
+            PasswordBox.IsEnabled = !result;
         }
     }
 
@@ -341,9 +365,7 @@ public partial class LoginPage : Page, IWindowResizablePage
     {
         if (string.IsNullOrWhiteSpace(
                 username))
-        {
             return false;
-        }
 
         var authenticationId =
             await VaultClientService.BeginLoginAsync(
@@ -381,15 +403,13 @@ public partial class LoginPage : Page, IWindowResizablePage
         }
 
         if (!ClientSessionManager.IsAuthenticated)
-        {
             throw new SecurityException(
                 "TOTP succeeded, but no client session was established.");
-        }
 
         var session =
             ClientSessionManager.Current;
 
-        byte[] ramKey =
+        var ramKey =
             RandomNumberGenerator.GetBytes(32);
 
         var ramSession =
@@ -409,8 +429,6 @@ public partial class LoginPage : Page, IWindowResizablePage
             SessionStatusText.Text =
                 "YES";
 
-            PasswordBox.Clear();
-
             MessageBox.Show(
                 "Login successful!",
                 "Success",
@@ -421,10 +439,18 @@ public partial class LoginPage : Page, IWindowResizablePage
         }
         catch
         {
+            try
+            {
+                VaultSessionManager.Current.Lock();
+            }
+            catch (SecurityException)
+            {
+                // The vault may already have been locked.
+            }
+
             VaultState.Items.Clear();
 
-            VaultState.IsDirty =
-                false;
+            VaultState.IsDirty = false;
 
             try
             {
@@ -437,12 +463,13 @@ public partial class LoginPage : Page, IWindowResizablePage
                     "Failed to clean up session after vault loading failure.",
                     username);
             }
+            finally
+            {
+                ClientSessionManager.Clear();
+            }
 
-            SessionIdText.Text =
-                string.Empty;
-
-            SessionStatusText.Text =
-                "NO";
+            SessionIdText.Text = string.Empty;
+            SessionStatusText.Text = "NO";
 
             PasswordBox.Clear();
 
@@ -474,7 +501,7 @@ public partial class LoginPage : Page, IWindowResizablePage
         {
             ClientSessionManager.Clear();
 
-            VaultState.Items?.Clear();
+            VaultState.Items.Clear();
 
             VaultState.IsDirty =
                 false;
@@ -510,6 +537,6 @@ public partial class LoginPage : Page, IWindowResizablePage
         object sender,
         RoutedEventArgs e)
     {
-
+        throw new NotImplementedException();
     }
 }

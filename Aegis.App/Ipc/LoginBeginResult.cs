@@ -1,11 +1,6 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
+﻿namespace Aegis.App.Ipc;
 
-namespace Aegis.App.Ipc
+public abstract class LoginBeginResult
 {
-    public sealed class LoginBeginResult
-    {
-        public string AuthenticationId { get; set; } = "";
-    }
+    public string AuthenticationId { get; } = "";
 }

@@ -1,12 +1,11 @@
 ﻿using System.ComponentModel;
 using System.Diagnostics;
-using System.IO;
 using System.Windows;
-using Aegis.App.Core;
+using Aegis.App.Security;
 
 namespace Aegis.App;
 
-public partial class App : Application
+public partial class App
 {
     private Process? _vaultProcess;
 
@@ -62,7 +61,7 @@ public partial class App : Application
 
         if (!securityStatus.MeetsRecommendations)
         {
-            MessageBoxResult result =
+            var result =
                 MessageBox.Show(
                     "Recommended Windows security protections are " +
                     "not currently enabled.\n\n" +
@@ -141,13 +140,6 @@ public partial class App : Application
 
             RestartWindows();
         }
-
-
-        // =====================================================
-        // SECURITY REQUIREMENTS ARE ALREADY SATISFIED
-        // =====================================================
-
-        //  StartVaultProcess();
     }
 
 
@@ -157,7 +149,7 @@ public partial class App : Application
 
     private void RelaunchElevated()
     {
-        string executablePath =
+        var executablePath =
             Environment.ProcessPath
             ?? throw new InvalidOperationException(
                 "Unable to determine application executable path.");
@@ -207,90 +199,6 @@ public partial class App : Application
             });
     }
 
-
-    // =========================================================
-    // START AEGIS CORE
-    // =========================================================
-
-    private void StartVaultProcess()
-    {
-        if (_vaultProcess != null)
-        {
-            try
-            {
-                if (!_vaultProcess.HasExited)
-                {
-                    return;
-                }
-            }
-            catch
-            {
-            }
-
-
-            _vaultProcess.Dispose();
-            _vaultProcess = null;
-        }
-
-
-        string path =
-            Path.Combine(
-                AppContext.BaseDirectory,
-                "Aegis.Core.exe");
-
-
-        if (!File.Exists(path))
-        {
-            MessageBox.Show(
-                $"Aegis.Core.exe was not found.\n\n{path}",
-                "Aegis",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
-
-            return;
-        }
-
-
-        try
-        {
-            _vaultProcess =
-                Process.Start(
-                    new ProcessStartInfo
-                    {
-                        FileName = path,
-
-                        WorkingDirectory =
-                            AppContext.BaseDirectory,
-
-                        UseShellExecute = true,
-
-                        CreateNoWindow = true,
-
-                        WindowStyle =
-                            ProcessWindowStyle.Hidden
-                    });
-
-
-            if (_vaultProcess == null)
-            {
-                MessageBox.Show(
-                    "Aegis.Core.exe could not be started.",
-                    "Aegis",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
-            }
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(
-                $"Failed to start Aegis.Core.exe.\n\n{ex.Message}",
-                "Aegis",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
-        }
-    }
-
-
     // =========================================================
     // APPLICATION EXIT
     // =========================================================
@@ -305,7 +213,7 @@ public partial class App : Application
                 if (!_vaultProcess.HasExited)
                 {
                     _vaultProcess.Kill(
-                        entireProcessTree: true);
+                        true);
 
                     _vaultProcess.WaitForExit(
                         5000);

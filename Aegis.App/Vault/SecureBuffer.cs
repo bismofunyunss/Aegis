@@ -1,98 +1,104 @@
-﻿using Aegis.App.Crypto;
-using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Net.NetworkInformation;
-using System.Runtime.CompilerServices;
+﻿using System.ComponentModel;
 using System.Runtime.InteropServices;
-using System.Security;
 using System.Security.Cryptography;
-using System.Text;
-using Xceed.Wpf.Toolkit.PropertyGrid.Attributes;
 
-namespace Aegis.App.Vault
+namespace Aegis.App.Vault;
+
+public sealed unsafe class SecureBuffer : IDisposable
 {
-    #region SecureBuffer
+    private readonly int _length;
+    private readonly Lock _sync = new();
+    private bool _disposed;
 
-    public sealed unsafe class SecureBuffer : IDisposable
+    private bool _locked;
+
+    private IntPtr _ptr;
+
+    public SecureBuffer(byte[] data)
     {
-        private IntPtr _ptr;
-        private readonly int _length;
-        private bool _locked;
-        private bool _disposed;
+        ArgumentNullException.ThrowIfNull(data);
 
-        public int Length => _length;
+        _length = data.Length;
 
-        public SecureBuffer(byte[] data)
+        try
         {
-            ArgumentNullException.ThrowIfNull(data);
-
-            _length = data.Length;
-
             if (_length == 0)
                 return;
 
             _ptr = Marshal.AllocHGlobal(_length);
 
-            try
-            {
-                Marshal.Copy(
-                    data,
-                    0,
-                    _ptr,
-                    _length);
+            Marshal.Copy(
+                data,
+                0,
+                _ptr,
+                _length);
 
-                _locked =
-                    NativeMemory.VirtualLock(
-                        _ptr,
-                        (UIntPtr)_length);
-            }
-            catch
-            {
-                if (_ptr != IntPtr.Zero)
-                {
-                    CryptographicOperations.ZeroMemory(
-                        new Span<byte>(
-                            (void*)_ptr,
-                            _length));
+            _locked = SecureMemoryNative.VirtualLock(
+                _ptr,
+                new UIntPtr((uint)_length));
 
-                    Marshal.FreeHGlobal(_ptr);
-                    _ptr = IntPtr.Zero;
-                }
+            if (_locked)
+                return;
 
-                throw;
-            }
+            var error = Marshal.GetLastWin32Error();
 
-            // The SecureBuffer now owns the contents.
+            throw new Win32Exception(
+                error,
+                "Unable to lock secure buffer memory.");
+        }
+        catch
+        {
+            ReleaseMemory();
+            throw;
+        }
+        finally
+        {
+            // Ownership transfers to this SecureBuffer.
             CryptographicOperations.ZeroMemory(data);
         }
+    }
 
-        public Span<byte> AsSpan()
+    public int Length
+    {
+        get
         {
-            ThrowIfDisposed();
+            lock (_sync)
+            {
+                ThrowIfDisposed();
+                return _length;
+            }
+        }
+    }
 
-            return new Span<byte>(
-                (void*)_ptr,
-                _length);
+    public void Dispose()
+    {
+        lock (_sync)
+        {
+            if (_disposed)
+                return;
+
+            _disposed = true;
+
+            ReleaseMemory();
         }
 
-        public ReadOnlySpan<byte> AsReadOnlySpan()
-        {
-            ThrowIfDisposed();
+        GC.SuppressFinalize(this);
+    }
 
-            return new ReadOnlySpan<byte>(
-                (void*)_ptr,
-                _length);
-        }
-
-        public byte[] ToArrayCopy()
+    /// <summary>
+    ///     Creates a managed copy of the protected contents.
+    ///     The caller is responsible for clearing the returned array.
+    /// </summary>
+    public byte[] ToArrayCopy()
+    {
+        lock (_sync)
         {
             ThrowIfDisposed();
 
             if (_length == 0)
-                return Array.Empty<byte>();
+                return [];
 
-            byte[] copy = new byte[_length];
+            var copy = new byte[_length];
 
             Marshal.Copy(
                 _ptr,
@@ -102,68 +108,107 @@ namespace Aegis.App.Vault
 
             return copy;
         }
+    }
 
-        public void Clear()
+    /// <summary>
+    ///     Copies the protected contents into caller-provided memory.
+    /// </summary>
+    public void CopyTo(Span<byte> destination)
+    {
+        lock (_sync)
         {
             ThrowIfDisposed();
 
-            AsSpan().Clear();
-        }
+            if (destination.Length < _length)
+                throw new ArgumentException(
+                    "Destination buffer is too small.",
+                    nameof(destination));
 
-        private void ThrowIfDisposed()
+            if (_length == 0)
+                return;
+
+            var source = new ReadOnlySpan<byte>(
+                (void*)_ptr,
+                _length);
+
+            source.CopyTo(destination);
+        }
+    }
+
+    /// <summary>
+    ///     Clears the protected contents without releasing the allocation.
+    /// </summary>
+    public void Clear()
+    {
+        lock (_sync)
         {
-            ObjectDisposedException.ThrowIf(
-                _disposed,
-                this);
-        }
+            ThrowIfDisposed();
 
-        public void Dispose()
+            if (_length == 0)
+                return;
+
+            CryptographicOperations.ZeroMemory(
+                new Span<byte>(
+                    (void*)_ptr,
+                    _length));
+        }
+    }
+
+    private void ThrowIfDisposed()
+    {
+        ObjectDisposedException.ThrowIf(
+            _disposed,
+            this);
+    }
+
+    private void ReleaseMemory()
+    {
+        if (_ptr == IntPtr.Zero)
+            return;
+
+        // Clear memory before releasing the allocation.
+        CryptographicOperations.ZeroMemory(
+            new Span<byte>(
+                (void*)_ptr,
+                _length));
+
+        if (_locked)
+            // Even if unlocking fails, still release the allocation.
+            SecureMemoryNative.VirtualUnlock(
+                _ptr,
+                new UIntPtr((uint)_length));
+
+        Marshal.FreeHGlobal(_ptr);
+
+        _ptr = IntPtr.Zero;
+        _locked = false;
+    }
+
+    ~SecureBuffer()
+    {
+        lock (_sync)
         {
             if (_disposed)
                 return;
 
             _disposed = true;
 
-            if (_ptr != IntPtr.Zero)
-            {
-                CryptographicOperations.ZeroMemory(
-                    new Span<byte>(
-                        (void*)_ptr,
-                        _length));
-
-                if (_locked)
-                {
-                    NativeMemory.VirtualUnlock(
-                        _ptr,
-                        (UIntPtr)_length);
-                }
-
-                Marshal.FreeHGlobal(_ptr);
-                _ptr = IntPtr.Zero;
-            }
-
-            _locked = false;
-
-            GC.SuppressFinalize(this);
+            ReleaseMemory();
         }
-    }
-
-    internal static class NativeMemory
-    {
-        [DllImport(
-            "kernel32.dll",
-            SetLastError = true)]
-        public static extern bool VirtualLock(
-            IntPtr lpAddress,
-            UIntPtr dwSize);
-
-        [DllImport(
-            "kernel32.dll",
-            SetLastError = true)]
-        public static extern bool VirtualUnlock(
-            IntPtr lpAddress,
-            UIntPtr dwSize);
     }
 }
 
-    #endregion
+internal static partial class SecureMemoryNative
+{
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool VirtualLock(
+        IntPtr lpAddress,
+        UIntPtr dwSize);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool VirtualUnlock(
+        IntPtr lpAddress,
+        UIntPtr dwSize);
+}

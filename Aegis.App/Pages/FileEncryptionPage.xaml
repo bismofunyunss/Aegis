@@ -25,26 +25,26 @@
                 <DropShadowEffect
                     BlurRadius="20"
                     ShadowDepth="4"
-                    Opacity="0.30"/>
+                    Opacity="0.30" />
             </Border.Effect>
 
             <Grid>
 
                 <Grid.RowDefinitions>
                     <!-- Header -->
-                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto" />
 
                     <!-- File selection -->
-                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto" />
 
                     <!-- Actions -->
-                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto" />
 
                     <!-- Status -->
-                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto" />
 
                     <!-- Progress -->
-                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
 
@@ -57,8 +57,8 @@
                     Margin="0,0,0,20">
 
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
                     <StackPanel>
@@ -67,13 +67,13 @@
                             Text="AEGIS ENCRYPTION"
                             FontSize="19"
                             FontWeight="SemiBold"
-                            Foreground="White"/>
+                            Foreground="White" />
 
                         <TextBlock
                             Text="Secure file encryption and decryption"
                             FontSize="11"
                             Foreground="#777777"
-                            Margin="0,4,0,0"/>
+                            Margin="0,4,0,0" />
 
                     </StackPanel>
 
@@ -90,7 +90,7 @@
                             Text="SECURE"
                             FontSize="9"
                             FontWeight="SemiBold"
-                            Foreground="#8FDEA4"/>
+                            Foreground="#8FDEA4" />
 
                     </Border>
 
@@ -122,7 +122,7 @@
                             FontSize="9"
                             FontWeight="SemiBold"
                             Foreground="#707070"
-                            HorizontalAlignment="Center"/>
+                            HorizontalAlignment="Center" />
 
                         <TextBlock
                             Text="Drop a file here"
@@ -130,14 +130,14 @@
                             FontWeight="SemiBold"
                             Foreground="#E5E5E5"
                             HorizontalAlignment="Center"
-                            Margin="0,6,0,0"/>
+                            Margin="0,6,0,0" />
 
                         <TextBlock
                             Text="or select a file using Open File"
                             FontSize="10"
                             Foreground="#707070"
                             HorizontalAlignment="Center"
-                            Margin="0,3,0,0"/>
+                            Margin="0,3,0,0" />
 
                     </StackPanel>
 
@@ -149,93 +149,93 @@
                 <!-- ================================================= -->
 
                 <Border
-    Grid.Row="2"
-    Margin="0,0,0,16"
-    Padding="10"
-    Background="#202020"
-    BorderBrush="#303030"
-    BorderThickness="1"
-    CornerRadius="8">
+                    Grid.Row="2"
+                    Margin="0,0,0,16"
+                    Padding="10"
+                    Background="#202020"
+                    BorderBrush="#303030"
+                    BorderThickness="1"
+                    CornerRadius="8">
 
                     <Grid>
 
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
 
                         <!-- Open -->
 
                         <Button
-            x:Name="OpenFileButton"
-            Grid.Row="0"
-            Grid.Column="0"
-            Height="40"
-            Margin="4"
-            Content="Open File"
-            Style="{StaticResource AegisButton}"
-            Click="OpenFileButton_Click"/>
+                            x:Name="OpenFileButton"
+                            Grid.Row="0"
+                            Grid.Column="0"
+                            Height="40"
+                            Margin="4"
+                            Content="Open File"
+                            Style="{StaticResource AegisButton}"
+                            Click="OpenFileButton_Click" />
 
 
                         <!-- Save -->
 
                         <Button
-            x:Name="SaveFileButton"
-            Grid.Row="0"
-            Grid.Column="1"
-            Height="40"
-            Margin="4"
-            Content="Save As"
-            Style="{StaticResource AegisButton}"
-            Click="SaveFileButton_Click"/>
+                            x:Name="SaveFileButton"
+                            Grid.Row="0"
+                            Grid.Column="1"
+                            Height="40"
+                            Margin="4"
+                            Content="Save As"
+                            Style="{StaticResource AegisButton}"
+                            Click="SaveFileButton_Click" />
 
 
                         <!-- Encrypt -->
 
                         <Button
-            x:Name="EncryptFileButton"
-            Grid.Row="1"
-            Grid.Column="0"
-            Height="40"
-            Margin="4"
-            Content="Encrypt"
-            Style="{StaticResource AegisButton}"
-            Click="EncryptFileButton_Click"/>
+                            x:Name="EncryptFileButton"
+                            Grid.Row="1"
+                            Grid.Column="0"
+                            Height="40"
+                            Margin="4"
+                            Content="Encrypt"
+                            Style="{StaticResource AegisButton}"
+                            Click="EncryptFileButton_Click" />
 
 
                         <!-- Decrypt -->
 
                         <Button
-            x:Name="DecryptFileButton"
-            Grid.Row="1"
-            Grid.Column="1"
-            Height="40"
-            Margin="4"
-            Content="Decrypt"
-            Style="{StaticResource AegisButton}"
-            Click="DecryptFileButton_Click"/>
+                            x:Name="DecryptFileButton"
+                            Grid.Row="1"
+                            Grid.Column="1"
+                            Height="40"
+                            Margin="4"
+                            Content="Decrypt"
+                            Style="{StaticResource AegisButton}"
+                            Click="DecryptFileButton_Click" />
 
 
                         <!-- Cancel -->
 
                         <Button
-            x:Name="CancelOperationButton"
-            Grid.Row="2"
-            Grid.Column="0"
-            Grid.ColumnSpan="2"
-            Height="36"
-            Margin="4,10,4,4"
-            Content="Cancel Operation"
-            IsEnabled="False"
-            Style="{StaticResource AegisButton}"
-            Click="CancelOperationButton_Click"/>
+                            x:Name="CancelOperationButton"
+                            Grid.Row="2"
+                            Grid.Column="0"
+                            Grid.ColumnSpan="2"
+                            Height="36"
+                            Margin="4,10,4,4"
+                            Content="Cancel Operation"
+                            IsEnabled="False"
+                            Style="{StaticResource AegisButton}"
+                            Click="CancelOperationButton_Click" />
 
                     </Grid>
 
@@ -262,8 +262,8 @@
                         <Grid>
 
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
 
                             <Ellipse
@@ -272,7 +272,7 @@
                                 Height="8"
                                 Margin="0,0,8,0"
                                 VerticalAlignment="Center"
-                                Fill="DeepSkyBlue"/>
+                                Fill="DeepSkyBlue" />
 
                             <TextBlock
                                 x:Name="StatusLbl"
@@ -281,7 +281,7 @@
                                 FontSize="12"
                                 FontWeight="SemiBold"
                                 Foreground="#D8D8D8"
-                                VerticalAlignment="Center"/>
+                                VerticalAlignment="Center" />
 
                         </Grid>
 
@@ -292,8 +292,8 @@
                             Margin="16,8,0,0">
 
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
 
                             <TextBlock
@@ -301,7 +301,7 @@
                                 FontSize="9"
                                 FontWeight="SemiBold"
                                 Foreground="#666666"
-                                VerticalAlignment="Center"/>
+                                VerticalAlignment="Center" />
 
                             <TextBlock
                                 x:Name="FileStatusLbl"
@@ -311,7 +311,7 @@
                                 FontSize="10"
                                 Foreground="#888888"
                                 TextTrimming="CharacterEllipsis"
-                                VerticalAlignment="Center"/>
+                                VerticalAlignment="Center" />
 
                         </Grid>
 
@@ -337,9 +337,9 @@
                     <Grid>
 
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
 
@@ -353,14 +353,14 @@
                                 Text="CURRENT PROGRESS"
                                 FontSize="9"
                                 FontWeight="SemiBold"
-                                Foreground="#707070"/>
+                                Foreground="#707070" />
 
                             <TextBlock
                                 x:Name="ProgressPercentageText"
                                 HorizontalAlignment="Right"
                                 Text="0%"
                                 FontSize="10"
-                                Foreground="#A0A0A0"/>
+                                Foreground="#A0A0A0" />
 
                         </Grid>
 
@@ -374,7 +374,7 @@
                             Minimum="0"
                             Maximum="100"
                             Foreground="#3B82F6"
-                            Background="#303030"/>
+                            Background="#303030" />
 
                     </Grid>
 
@@ -387,40 +387,3 @@
     </Grid>
 
 </Page>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
